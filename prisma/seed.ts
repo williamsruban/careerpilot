@@ -162,7 +162,7 @@ const PROFILE = {
   summary:
     'Six years building product teams\u2019 back ends and dashboards. Most recently I led the rebuild of an order pipeline in Node and PostgreSQL, cutting p95 latency from 1.4s to 210ms. Before that I maintained a Spring Boot billing service and a Laravel storefront for a retail client.',
   linksJson: JSON.stringify({
-    linkedin: 'https://www.linkedin.com/in/ruban-williams',
+    linkedin: 'https://www.linkedin.com/in/rubanwilliams/',
     github: 'https://github.com/williamsruban',
     portfolio: '',
   }),
@@ -173,7 +173,7 @@ const PROFILE = {
     email: 'ruban.williams@example.com',
     phone: '+91 98400 12345',
     city: 'Chennai',
-    linkedin: 'https://www.linkedin.com/in/ruban-williams',
+    linkedin: 'https://www.linkedin.com/in/rubanwilliams/',
     github: 'https://github.com/williamsruban',
     portfolio: '',
     noticePeriod: '30 days',
