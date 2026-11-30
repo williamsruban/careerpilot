@@ -37,30 +37,73 @@ enum Scorer {
   HYBRID
 }
 
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum BillingInterval {
+  MONTH
+  YEAR
+}
+
+enum SubscriptionStatus {
+  PENDING
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+  EXPIRED
+  PAUSED
+}
+
+enum PaymentStatus {
+  CREATED
+  AUTHORIZED
+  CAPTURED
+  FAILED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+enum WebhookStatus {
+  RECEIVED
+  PROCESSED
+  FAILED
+  IGNORED
+}
+
+enum InvoiceStatus {
+  DRAFT
+  ISSUED
+  PAID
+  VOID
+  REFUNDED
+}
+
 /// One person. There is exactly one row, with id "owner".
 model Profile {
-  id        String    @id @default("owner")
-  fullName  String    @default("")
-  email     String    @default("")
-  phone     String    @default("")
-  city      String    @default("Chennai")
-  headline  String    @default("")
-  summary   String    @default("")
-  linksJson String    @default("{}")
-  answersJson String  @default("{}")
-  updatedAt DateTime  @updatedAt
+  id          String   @id @default("owner")
+  fullName    String   @default("")
+  email       String   @default("")
+  phone       String   @default("")
+  city        String   @default("Chennai")
+  headline    String   @default("")
+  summary     String   @default("")
+  linksJson   String   @default("{}")
+  answersJson String   @default("{}")
+  updatedAt   DateTime @updatedAt
 }
 
 /// A saved search. Role family plus the locations to match against.
 model SearchProfile {
-  id             String   @id @default(cuid())
-  name           String
-  roleFamily     RoleFamily
-  keywordsJson   String   @default("[]")
-  locationsJson  String   @default("[]")
-  minScore       Int      @default(45)
-  active         Boolean  @default(true)
-  createdAt      DateTime @default(now())
+  id            String     @id @default(cuid())
+  name          String
+  roleFamily    RoleFamily
+  keywordsJson  String     @default("[]")
+  locationsJson String     @default("[]")
+  minScore      Int        @default(45)
+  active        Boolean    @default(true)
+  createdAt     DateTime   @default(now())
 
   scores MatchScore[]
 }
@@ -78,19 +121,19 @@ model ResumeVariant {
 }
 
 model JobPosting {
-  id             String    @id @default(cuid())
-  source         String    @default("manual")
+  id             String      @id @default(cuid())
+  source         String      @default("manual")
   externalUrl    String
-  dedupeKey      String    @unique
+  dedupeKey      String      @unique
   title          String
   company        String
   location       String
-  workMode       WorkMode  @default(ONSITE)
+  workMode       WorkMode    @default(ONSITE)
   roleFamily     RoleFamily?
-  descriptionMd  String    @default("")
+  descriptionMd  String      @default("")
   salaryNote     String?
   postedAt       DateTime?
-  capturedAt     DateTime  @default(now())
+  capturedAt     DateTime    @default(now())
   rawJson        String?
   /// Float32 embedding of title+description. Bytes, because SQLite has no arrays.
   embedding      Bytes?
@@ -104,33 +147,33 @@ model JobPosting {
 }
 
 model MatchScore {
-  id              String        @id @default(cuid())
+  id              String         @id @default(cuid())
   jobId           String
-  job             JobPosting    @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  job             JobPosting     @relation(fields: [jobId], references: [id], onDelete: Cascade)
   searchProfileId String?
   searchProfile   SearchProfile? @relation(fields: [searchProfileId], references: [id], onDelete: SetNull)
   score           Int
-  scorer          Scorer        @default(DETERMINISTIC)
-  reasonsJson     String        @default("[]")
-  computedAt      DateTime      @default(now())
+  scorer          Scorer         @default(DETERMINISTIC)
+  reasonsJson     String         @default("[]")
+  computedAt      DateTime       @default(now())
 
   @@unique([jobId, searchProfileId])
   @@index([score])
 }
 
 model Application {
-  id              String     @id @default(cuid())
-  jobId           String     @unique
-  job             JobPosting @relation(fields: [jobId], references: [id], onDelete: Cascade)
-  status          AppStatus  @default(SAVED)
+  id              String         @id @default(cuid())
+  jobId           String         @unique
+  job             JobPosting     @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  status          AppStatus      @default(SAVED)
   resumeVariantId String?
   resumeVariant   ResumeVariant? @relation(fields: [resumeVariantId], references: [id], onDelete: SetNull)
   coverLetterMd   String?
   nextActionAt    DateTime?
   notes           String?
   appliedAt       DateTime?
-  createdAt       DateTime   @default(now())
-  updatedAt       DateTime   @updatedAt
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
 
   @@index([status])
   @@index([nextActionAt])
@@ -138,12 +181,12 @@ model Application {
 
 /// A learned per-domain autofill mapping. Host is the site the form lives on.
 model AutofillRule {
-  id          String   @id @default(cuid())
-  host        String   @unique
-  fieldMapJson String  @default("{}")
-  verified    Boolean  @default(false)
-  enabled     Boolean  @default(true)
-  updatedAt   DateTime @updatedAt
+  id           String   @id @default(cuid())
+  host         String   @unique
+  fieldMapJson String   @default("{}")
+  verified     Boolean  @default(false)
+  enabled      Boolean  @default(true)
+  updatedAt    DateTime @updatedAt
 }
 
 model EventLog {
@@ -158,4 +201,150 @@ model EventLog {
 model Setting {
   key   String @id
   value String
+}
+
+// ---------------------------------------------------------------------------
+// SaaS billing
+//
+// Every row hangs off User. The existing single-owner session maps to the
+// `owner` user seeded by scripts/bootstrap-billing.ts; accounts added later
+// reuse the same tables without reshaping them.
+// ---------------------------------------------------------------------------
+
+model User {
+  id        String   @id @default(cuid())
+  /// Null until the person sets an email. Unique when present.
+  email     String?  @unique
+  name      String   @default("")
+  role      UserRole @default(USER)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  subscriptions Subscription[]
+  payments      Payment[]
+  usage         UsageTracking[]
+  invoices      Invoice[]
+}
+
+/// Mirrors lib/billing/plans.ts for provider ids and price snapshots.
+model Plan {
+  id               String          @id @default(cuid())
+  key              String
+  name             String
+  interval         BillingInterval @default(MONTH)
+  /// In paise, e.g. 19900.
+  amount           Int
+  currency         String          @default("INR")
+  razorpayPlanId   String?         @unique
+  active           Boolean         @default(true)
+  entitlementsJson String          @default("{}")
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  subscriptions Subscription[]
+
+  @@unique([key, interval])
+}
+
+model Subscription {
+  id                     String             @id @default(cuid())
+  userId                 String
+  user                   User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  planId                 String
+  plan                   Plan               @relation(fields: [planId], references: [id], onDelete: Restrict)
+  provider               String             @default("razorpay")
+  providerSubscriptionId String?            @unique
+  status                 SubscriptionStatus @default(PENDING)
+  currentPeriodStart     DateTime?
+  currentPeriodEnd       DateTime?
+  cancelAtPeriodEnd      Boolean            @default(false)
+  cancelledAt            DateTime?
+  endedAt                DateTime?
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+
+  payments Payment[]
+  invoices Invoice[]
+
+  @@index([userId, status])
+  @@index([status, currentPeriodEnd])
+  @@index([provider, providerSubscriptionId])
+}
+
+model Payment {
+  id                String        @id @default(cuid())
+  userId            String
+  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subscriptionId    String?
+  subscription      Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  provider          String        @default("razorpay")
+  providerPaymentId String        @unique
+  providerOrderId   String?
+  /// In paise. Never store card data.
+  amount            Int
+  currency          String        @default("INR")
+  status            PaymentStatus @default(CREATED)
+  paymentMethod     String?
+  failureReason     String?
+  paidAt            DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  invoices Invoice[]
+
+  @@index([userId, createdAt])
+  @@index([subscriptionId])
+  @@index([status])
+}
+
+model UsageTracking {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// e.g. jobs, resume_match, resume_tailoring, interview_prep.
+  featureKey  String
+  /// Daily "2026-12-01" or monthly "2026-12" in APP_TIMEZONE.
+  usagePeriod String
+  usageCount  Int      @default(0)
+  updatedAt   DateTime @updatedAt
+
+  @@unique([userId, featureKey, usagePeriod])
+  @@index([userId, updatedAt])
+}
+
+model WebhookEvent {
+  id               String        @id @default(cuid())
+  provider         String        @default("razorpay")
+  providerEventId  String
+  eventType        String
+  processingStatus WebhookStatus @default(RECEIVED)
+  /// Trimmed provider payload. No card data is retained.
+  payloadJson      String        @default("{}")
+  error            String?
+  processedAt      DateTime?
+  createdAt        DateTime      @default(now())
+
+  @@unique([provider, providerEventId])
+  @@index([eventType, createdAt])
+  @@index([processingStatus])
+}
+
+model Invoice {
+  id                String        @id @default(cuid())
+  userId            String
+  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subscriptionId    String?
+  subscription      Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  paymentId         String?
+  payment           Payment?      @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  providerInvoiceId String?       @unique
+  number            String        @unique
+  amount            Int
+  currency          String        @default("INR")
+  status            InvoiceStatus @default(ISSUED)
+  issuedAt          DateTime      @default(now())
+  paidAt            DateTime?
+  createdAt         DateTime      @default(now())
+
+  @@index([userId, issuedAt])
 }

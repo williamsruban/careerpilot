@@ -9,6 +9,14 @@ const schema = z.object({
   SESSION_SECRET: z.string().min(32, 'SESSION_SECRET must be at least 32 characters'),
   EMBEDDINGS: z.enum(['auto', 'on', 'off']).default('auto'),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+
+  // Billing. All server-only; none of these may reach the browser.
+  RAZORPAY_KEY_ID: z.string().trim().optional(),
+  RAZORPAY_KEY_SECRET: z.string().trim().optional(),
+  RAZORPAY_WEBHOOK_SECRET: z.string().trim().optional(),
+  // Rupee overrides for lib/billing/plans.ts. Invalid values fall back there.
+  CAREERPILOT_PRO_MONTHLY_PRICE: z.string().trim().optional(),
+  CAREERPILOT_PRO_YEARLY_PRICE: z.string().trim().optional(),
 })
 
 export type Env = z.infer<typeof schema>

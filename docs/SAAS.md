@@ -1,0 +1,228 @@
+# CareerPilot SaaS — architecture report and implementation log
+
+Last updated: 2026-12-01
+
+This document is the working record for the freemium upgrade. It starts with
+what the code actually contains, because several assumptions in the brief do
+not match this repository. Everything below was verified by reading the source,
+not inferred from the product name.
+
+---
+
+## 1. Existing architecture
+
+| Layer | Reality |
+| --- | --- |
+| Framework | Next.js 15.5 App Router, React 19.1, TypeScript 5.7, plain CSS (`app/globals.css`) |
+| Rendering | Server Components for every page; Route Handlers for the JSON API |
+| Backend | Same Next.js process; no separate service, queue, cron or worker |
+| ORM | Prisma 7.10.1 with the `prisma-client` generator (`generated/client`) |
+| Database | SQLite locally through `better-sqlite3`; libSQL/Turso in production. `lib/db.ts` picks the adapter from `DB_DRIVER` |
+| Validation | Zod 3 |
+| Auth | One shared passphrase, argon2id hash, HMAC-signed cookie |
+| Money / billing | Nothing exists yet |
+| Background jobs | Nothing exists yet |
+| Email | Nothing exists yet |
+
+The app is deliberately a **single-tenant personal cockpit**, not a multi-user
+product. That is the central compatibility issue for this project (section 8).
+
+## 2. Database schema (before this change)
+
+`prisma/migrations/20261130151332_init` creates:
+
+- `Profile` — exactly one row, `id = "owner"`
+- `SearchProfile` — saved keyword/location searches, one per role family
+- `ResumeVariant` — model exists, but no page or API uses it
+- `JobPosting` — captured roles, unique `dedupeKey`, optional embedding
+- `MatchScore` — per job × search score, unique `(jobId, searchProfileId)`
+- `Application` — funnel state, notes, next action
+- `AutofillRule` — per-host field mapping learned by the extension
+- `EventLog` — append-only activity log
+- `Setting` — key/value, currently only `autofill.dailyCap`
+
+There is **no** `User`, `Plan`, `Subscription`, `Payment`, `UsageTracking`,
+`WebhookEvent` or `Invoice` table, and no `userId` column anywhere. Every query
+implicitly reads the owner's data.
+
+## 3. Authentication flow
+
+1. `POST /api/auth/login` accepts `{ passphrase }`.
+2. `verifyPassphrase` compares against `APP_PASSPHRASE_HASH` (argon2id, params
+   in the string, constant-time compare).
+3. `issueSession` signs `{ sub: "owner", iat, exp }` with `SESSION_SECRET`
+   (HMAC-SHA256) and sets `cp_session` — HttpOnly, SameSite=Lax, Secure in
+   production, 7-day TTL.
+4. `readSession` rejects anything whose signature fails, whose `sub` is not
+   `"owner"`, or whose `exp` has passed.
+5. `requireSession()` throws a 401-shaped error for API routes; the app layout
+   redirects to `/login`.
+6. Login is limited to 5 attempts per 15 minutes per IP, in memory.
+
+There is no registration, no password reset, no user table, no role field and
+no way for two people to have separate data.
+
+## 4. API inventory
+
+| Route | Methods | Notes |
+| --- | --- | --- |
+| `/api/auth/login` | POST | passphrase, rate limited |
+| `/api/auth/logout` | POST | clears cookie |
+| `/api/jobs` | POST, OPTIONS | manual or extension capture; scores it; refuses LinkedIn fetches |
+| `/api/match` | POST | rescore one job or all |
+| `/api/applications` | GET, POST | list / upsert by job |
+| `/api/applications/[id]` | PATCH | status, notes, next action |
+| `/api/profile` | PUT | singleton profile |
+| `/api/answers` | GET, PUT, OPTIONS | answer vault, extension-readable |
+| `/api/autofill-rules` | GET, PATCH | per-host mappings |
+| `/api/fill` | POST, OPTIONS | records assisted fills against a daily cap |
+| `/api/letters` | POST | deterministic cover letter |
+| `/api/settings` | PATCH | only `autofill.dailyCap` |
+| `/api/data/export` | GET | JSON export |
+| `/api/data/wipe` | POST | destructive; requires `confirm: "DELETE"` |
+
+Every handler calls `requireSession()`; mutations also check `isAllowedOrigin`,
+which accepts the app's own origin and `chrome-extension://` /
+`moz-extension://`. Extension routes add credentialed CORS headers.
+
+## 5. Chrome extension
+
+- Manifest V3, `popup.html`/`popup.js`, `content.js`, `engine.js`.
+- Popup stores the dashboard base URL in `chrome.storage.local`, signs in via
+  the dashboard cookie (`credentials: "include"`), and calls `/api/answers`,
+  `/api/jobs`, `/api/fill`.
+- `content.js` reads only the visible LinkedIn job pane or schema.org data from
+  the page already open. It never navigates, queues or submits.
+- `engine.js` fills forms but explicitly leaves submission to the user.
+- The server never fetches `linkedin.com`.
+
+No payment logic or provider token exists in the extension, and none will be
+added.
+
+## 6. Tests
+
+- 10 unit files, **97 tests** before this change (auth, matcher, normaliser,
+  capture, content script, engine, embeddings, letters, reminders, date format).
+- 1 Playwright e2e spec (`tests/e2e/autofill.spec.ts`) against a local fake ATS.
+- `import/ext-e2e.mjs` is a manual extension smoke test, not part of `npm test`.
+- No route-handler tests, no database integration tests, no billing tests yet.
+
+## 7. What the brief assumes that does not exist
+
+| Brief assumption | Reality |
+| --- | --- |
+| User registration and multiple users | None. One passphrase, one owner row |
+| "Inspect the Apify integration" | **No Apify code, dependency or env var exists.** Nothing to preserve. Job discovery is manual/extension capture |
+| Resume upload | No upload, storage or parser. `ResumeVariant` has no UI or API |
+| AI resume tailoring | No AI provider. `/api/letters` is a deterministic template using stored facts; optional local embeddings only help scoring |
+| Interview preparation | None |
+| Job alerts | None. `SearchProfile` rows are stored, but nothing schedules or emails |
+| Admin / roles | None |
+| `user_id` on subscriptions | No user table and no user ids |
+| Payment provider | None |
+
+**Consequence:** the Free/Pro feature list cannot all be enforced today because
+several features do not exist. Phase 4 must either implement minimal versions
+or label them as roadmap and avoid charging for them. Silently charging for
+unbuilt features would violate the brief's own "do not advertise unlimited"
+spirit and would be misleading.
+
+## 8. Compatibility decisions
+
+1. **Do not replace the passphrase login.** It stays as the owner/admin door.
+   `User(id="owner")` is seeded with `role = ADMIN`; the session's `sub` maps to
+   it. This is additive and keeps the live app working.
+2. **Multi-tenant accounts are the gate for Phase 2.** Selling to customers
+   requires more than one user and data isolation. The recommended path is
+   additive: email + password registration alongside the passphrase, `userId`
+   added to data tables with a backfill to `owner`, and every query scoped.
+   That is a large, non-trivial change and needs explicit approval before it is
+   applied to production. Path B (single-tenant billing for the owner only) is
+   cheaper but is not a SaaS.
+3. **Entitlements live in code, prices in env.** `lib/billing/plans.ts` is the
+   source of truth. The `Plan` table mirrors rows for provider ids and price
+   snapshots; no client can edit limits.
+4. **Money is integer paise.** Display converts to rupees.
+5. **Usage is counted server-side per authenticated user.** Atomic
+   `INSERT … ON CONFLICT DO UPDATE` works on both SQLite and libSQL. Day and
+   month boundaries use `APP_TIMEZONE` (default `Asia/Kolkata`).
+6. **Nothing destructive.** The new migration only creates tables. Existing
+   rows and tables are untouched.
+
+## 9. Phase 1 — implemented
+
+### Files
+
+- `lib/billing/plans.ts` — plans, entitlements, prices, INR formatting.
+- `prisma/schema.prisma` — `User`, `Plan`, `Subscription`, `Payment`,
+  `UsageTracking`, `WebhookEvent`, `Invoice` plus enums.
+- `prisma/migrations/20261130193208_saas_billing/migration.sql` — additive
+  tables, indexes, foreign keys.
+- `scripts/bootstrap-billing.ts` — idempotent owner + plan rows.
+- `package.json` — `db:billing:seed`.
+- `lib/env.ts`, `.env.example` — Razorpay and price variables.
+- `tests/unit/billing-plans.test.ts` — 12 tests pinning limits and prices.
+
+### Entitlements
+
+| Limit | Free | Pro |
+| --- | --- | --- |
+| Jobs per day | 10 | 100 |
+| Resume profiles | 1 | 3 |
+| Match analyses per day | 10 | 100 |
+| Resume tailoring per month | 2 | 50 |
+| Interview prep per month | 3 | 50 |
+| Analytics | basic | advanced |
+| Job alerts | basic | advanced |
+
+Prices: Free ₹0, Pro ₹199/month, Pro ₹1,999/year (16% saving). Env overrides:
+`CAREERPILOT_PRO_MONTHLY_PRICE`, `CAREERPILOT_PRO_YEARLY_PRICE` (rupees).
+
+### Migration commands
+
+Local SQLite:
+
+```bash
+npx prisma migrate deploy
+npm run db:billing:seed
+```
+
+Remote Turso (after the code is deployed; additive and safe):
+
+```bash
+DATABASE_URL="libsql://..." TURSO_AUTH_TOKEN="..." DB_DRIVER=libsql npm run db:billing:seed
+```
+
+The existing `scripts/apply-schema.mjs` replays every migration, which would
+fail now that the first one is already applied. Before the remote billing
+migration is needed, replace it with a ledger-based runner (Phase 9) or apply
+just the new folder. Do not run it blindly against production.
+
+### Tests
+
+`npx vitest run tests/unit/billing-plans.test.ts` — 12 passed.
+Full suite and build are run at the end of the phase (see chat report).
+
+## 10. Remaining phases
+
+| Phase | Scope | Gate |
+| --- | --- | --- |
+| 2 | Accounts + data isolation + usage service + route enforcement | **Approval of multi-tenant path** |
+| 3 | Razorpay Test Mode: plans, checkout, verify, webhook, lifecycle | Test keys from Razorpay dashboard |
+| 4 | Pricing page, billing page, dashboard cards and nav | Phase 2/3 |
+| 5 | Usage indicators in the existing dashboard | Phase 4 |
+| 6 | Admin dashboard, metrics, date filters | Phase 3; role check server-side |
+| 7 | Extension compatibility and 402/403 handling | Phase 2 |
+| 8 | Regression, security, build, load sanity | All |
+| 9 | Vercel/Turso deployment docs, webhook URL, go-live checklist | All |
+
+## 11. Open decisions
+
+1. **Tenancy:** additive accounts (recommended) or single-tenant billing?
+2. **Unbuilt features:** build minimal tailoring/interview-prep/alerts, or mark
+   them as roadmap and exclude them from the paid promise until real?
+3. **"AI" wording:** the current letter engine is deterministic. Call it
+   "cover-letter tailoring" until a configured AI provider exists.
+
+No live Razorpay call, no production migration and no destructive operation has
+been performed.
