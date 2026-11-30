@@ -136,7 +136,10 @@ export default async function OverviewPage() {
                         <Link href={`/jobs/${job.id}`}>{job.title}</Link>
                       </strong>
                       <span>
-                        {job.company} · {job.location} · {relativeDays(job.postedAt)}
+                        {job.company || 'company not captured'} · {job.location} · {relativeDays(job.postedAt)} ·{' '}
+                        <a href={job.externalUrl} target="_blank" rel="noreferrer noopener">
+                          posting ↗
+                        </a>
                       </span>
                     </div>
                     <ScoreBadge score={best?.score ?? 0} showBand={false} />

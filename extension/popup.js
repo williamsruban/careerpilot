@@ -197,7 +197,7 @@ saveButton.addEventListener('click', async () => {
     const data = await api('/api/jobs', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ ...result, url: tab.url, source: 'extension' }),
+      body: JSON.stringify({ ...result, url: result.url || tab.url }),
     })
 
     say(

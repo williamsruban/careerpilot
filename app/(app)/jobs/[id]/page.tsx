@@ -51,7 +51,7 @@ export default async function JobDetailPage({ params }: { params: Promise<{ id: 
         <div>
           <div className="job-title">{job.title}</div>
           <div className="job-meta">
-            {job.company} · {job.location || 'location not given'} · {job.workMode.toLowerCase()} · posted{' '}
+            {job.company || 'company not captured'} · {job.location || 'location not given'} · {job.workMode.toLowerCase()} · posted{' '}
             {relativeDays(job.postedAt)}
           </div>
           <div className="actions" style={{ marginTop: '0.6rem' }}>

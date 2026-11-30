@@ -34,13 +34,19 @@ const LINKEDIN_SEARCH = `<!doctype html>
 <html>
   <head><title>Acme Systems hiring Java Backend Developer in Chennai, Tamil Nadu, India | LinkedIn</title></head>
   <body>
-    <div class="job-details-jobs-unified-top-card__job-title"><h1>Java Backend Developer</h1></div>
-    <div class="job-details-jobs-unified-top-card__company-name"><a href="/company/acme">Acme Systems</a></div>
-    <div class="job-details-jobs-unified-top-card__primary-description-container">
-      <span class="tvm__text--low-emphasis">Chennai, Tamil Nadu, India</span>
-      <span class="tvm__text--low-emphasis"> · 6 hours ago</span>
+    <div class="scaffold-layout__list">
+      <span>How promoted jobs are ranked</span>
+      <div class="job-card">Laravel Developer at Kavery Logistics, 2 hours ago</div>
     </div>
-    <div class="jobs-description-content__text">${LONG_DESCRIPTION}</div>
+    <div class="scaffold-layout__detail">
+      <div class="job-details-jobs-unified-top-card__job-title"><h1>Java Backend Developer</h1></div>
+      <div class="job-details-jobs-unified-top-card__company-name"><a href="/company/acme">Acme Systems</a></div>
+      <div class="job-details-jobs-unified-top-card__primary-description-container">
+        <span class="tvm__text--low-emphasis">Chennai, Tamil Nadu, India</span>
+        <span class="tvm__text--low-emphasis"> · 6 hours ago</span>
+      </div>
+      <div class="jobs-description-content__text">${LONG_DESCRIPTION}</div>
+    </div>
   </body>
 </html>`
 
@@ -70,6 +76,7 @@ describe('content.js capture', () => {
     expect(job.company).toBe('Acme Systems')
     expect(job.location).toBe('Chennai, Tamil Nadu, India')
     expect(job.description).toContain('Spring Boot')
+    expect(job.description).not.toContain('Kavery Logistics')
     expect(job.url).toBe('https://www.linkedin.com/jobs/view/3891234567/')
 
     const ageHours = (Date.now() - new Date(job.postedAt).getTime()) / 3_600_000
@@ -80,6 +87,27 @@ describe('content.js capture', () => {
   it('keeps a direct LinkedIn job URL unchanged', () => {
     const job = capture(LINKEDIN_SEARCH, 'https://www.linkedin.com/jobs/view/3891234567/')
     expect(job.url).toBe('https://www.linkedin.com/jobs/view/3891234567/')
+  })
+
+  it('does not mistake a results page for a posting', () => {
+    const job = capture(
+      `<!doctype html>
+<html>
+  <head><title>99+ Full Stack Developer jobs in India | LinkedIn</title></head>
+  <body>
+    <h1>Jobs</h1>
+    <div class="scaffold-layout__list">
+      How promoted jobs are ranked. Full Stack Engineer HiroJet Greater Bengaluru Area.
+      Full Stack Engineer Deloitte Hyderabad. Java Developer Whitefield Careers Bengaluru.
+      ${'More search results on this page. '.repeat(12)}
+    </div>
+  </body>
+</html>`,
+      'https://www.linkedin.com/jobs/search/?keywords=Full%20Stack%20Developer&f_TPR=r86400',
+    )
+
+    expect(job.title).toBe('Full Stack Developer')
+    expect(job.description).toBe('')
   })
 
   it('falls back to schema.org JobPosting on other job boards', () => {

@@ -43,6 +43,15 @@ export function canonicalUrl(rawUrl: string): string {
   try {
     const url = new URL(rawUrl)
     url.hash = ''
+
+    // LinkedIn's search pages keep the open posting in currentJobId. That id
+    // is the job's real identity, so both URL shapes dedupe together.
+    const currentJobId = url.searchParams.get('currentJobId')
+    if (currentJobId && /^\d+$/.test(currentJobId) && url.pathname.startsWith('/jobs/search')) {
+      url.pathname = `/jobs/view/${currentJobId}`
+      url.search = ''
+    }
+
     for (const param of TRACKING_PARAMS) url.searchParams.delete(param)
     // LinkedIn job URLs: keep /jobs/view/<id> and drop trailing slugs.
     const match = url.pathname.match(/^\/jobs\/view\/(\d+)/)

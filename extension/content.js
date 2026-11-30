@@ -83,12 +83,16 @@
     return text(document.body).slice(0, 20000)
   }
 
-  function pickText(selectors, minLength) {
+  function pickTextIn(root, selectors, minLength) {
     for (var i = 0; i < selectors.length; i += 1) {
-      var value = text(document.querySelector(selectors[i]))
+      var value = text(root.querySelector(selectors[i]))
       if (value && value.length >= (minLength || 1)) return value
     }
     return ''
+  }
+
+  function pickText(selectors, minLength) {
+    return pickTextIn(document, selectors, minLength)
   }
 
   function firstChunk(value) {
@@ -119,85 +123,186 @@
     return ''
   }
 
+  function linkedInJobId() {
+    try {
+      var id = new URL(window.location.href).searchParams.get('currentJobId') || ''
+      return /^\d+$/.test(id) ? id : ''
+    } catch (error) {
+      return ''
+    }
+  }
+
+  function linkedInUrl() {
+    var id = linkedInJobId()
+    return id ? 'https://www.linkedin.com/jobs/view/' + id + '/' : window.location.href
+  }
+
   /*
-   * LinkedIn's own markup. Its pages sometimes publish a JobPosting block for
-   * a different card than the one on screen, so the visible pane wins here.
+   * A search-results page carries a list of other jobs. If a description
+   * candidate looks like that list rather than one posting, drop it: a wrong
+   * description would poison the matcher, and an empty one scores honestly.
+   */
+  function saneDescription(value) {
+    if (!value) return ''
+    if (/how promoted jobs are ranked/i.test(value)) return ''
+    if (/all filters/i.test(value) && /\bresults\b/i.test(value)) return ''
+    return value
+  }
+
+  /*
+   * The open posting is the smallest container that holds both the title and
+   * the description. Climbing from the description keeps the search results
+   * list (a sibling column) out of the capture.
+   */
+  function linkedInPane() {
+    var heading = document.querySelector('[class*="job-title"]') || document.querySelector('h1')
+    var description = document.querySelector(
+      '#job-details, [class*="jobs-description-content"], [class*="jobs-description"], [class*="job-description"]',
+    )
+
+    var node = description || heading
+    while (node && node !== document.documentElement) {
+      var bigEnough = text(node).length > 400
+      var hasHeading = !heading || node.contains(heading)
+      if (bigEnough && hasHeading) return node
+      node = node.parentElement
+    }
+
+    var candidates = document.querySelectorAll(
+      '[class*="jobs-search__job-details"], [class*="job-view-layout"], [class*="job-details-layout"], [class*="scaffold-layout__detail"]',
+    )
+    for (var i = 0; i < candidates.length; i += 1) {
+      if (text(candidates[i]).length > 400) return candidates[i]
+    }
+
+    return null
+  }
+
+  function paneDescription(pane) {
+    var root = pane || document
+    var value = pickTextIn(
+      root,
+      [
+        '#job-details',
+        '[class*="jobs-description-content"]',
+        '[class*="jobs-description"]',
+        '[class*="job-description"]',
+        '[data-testid*="description"]',
+        '[class*="description"]',
+      ],
+      120,
+    )
+    if (value) return value
+
+    if (!pane) return ''
+    var whole = text(pane)
+    return whole.length > 200 ? whole : ''
+  }
+
+  function paneCompany(pane) {
+    var root = pane || document
+    var link = root.querySelector('a[href*="/company/"]')
+    if (link) {
+      var name = text(link)
+      if (name) return name
+    }
+    return pickTextIn(root, [
+      '.job-details-jobs-unified-top-card__company-name a',
+      '.job-details-jobs-unified-top-card__company-name',
+      '.jobs-unified-top-card__company-name a',
+      '[class*="company-name"]',
+      '[class*="subtitle-primary-grouping"] a',
+    ])
+  }
+
+  function paneLocation(pane) {
+    var root = pane || document
+    var value = pickTextIn(root, [
+      '.job-details-jobs-unified-top-card__primary-description-container .tvm__text--low-emphasis',
+      '.job-details-jobs-unified-top-card__primary-description-container',
+      '[class*="primary-description"]',
+      '.job-details-jobs-unified-top-card__bullet',
+      '.jobs-unified-top-card__bullet',
+      '[class*="workplace-type"]',
+    ])
+    return firstChunk(value)
+  }
+
+  /*
+   * LinkedIn's own markup. A schema.org JobPosting block is used only when it
+   * names the role already on screen; otherwise the visible pane wins.
    * Everything is read from the page the person already has open.
    */
   function linkedIn() {
     var host = window.location.hostname.replace(/^www\./, '')
     if (!/(^|\.)linkedin\.com$/.test(host)) return null
 
-    var title = pickText([
-      '.job-details-jobs-unified-top-card__job-title h1',
-      '.job-details-jobs-unified-top-card__job-title',
-      '.jobs-unified-top-card__job-title',
-      'h1.t-24',
-      'h1',
-    ])
-    if (!title) return null
+    var pane = linkedInPane()
+    var docTitle = document.title.replace(/\s*\|\s*LinkedIn\s*$/i, '').trim()
+    var fallbackTitle = docTitle
+      .split(/\s*\|\s*/)[0]
+      .replace(/^\s*\d+\+?\s*/, '')
+      .replace(/\s+jobs?\s+in\s+.*$/i, '')
+      .trim()
 
-    var company = pickText([
-      '.job-details-jobs-unified-top-card__company-name a',
-      '.job-details-jobs-unified-top-card__company-name',
-      '.jobs-unified-top-card__company-name a',
-      '.jobs-unified-top-card__subtitle-primary-grouping a',
-      '.job-details-jobs-unified-top-card__subtitle-primary-grouping a',
-    ])
+    var title = ''
+    if (pane && pane !== document.body) {
+      title = pickTextIn(pane, ['[class*="job-title"]', 'h1', 'h2'])
+    }
+    title = title || fallbackTitle || pickTextIn(document, ['h1'])
 
-    if (!company) {
-      var docTitle = document.title.replace(/\s*\|\s*LinkedIn\s*$/i, '')
-      var hiring = docTitle.match(/^(.+?)\s+hiring\s+/i)
-      if (hiring) {
-        company = hiring[1]
-      } else {
-        var bits = docTitle.split(/\s*\|\s*/)
-        if (bits.length > 1 && bits[1].length < 80) company = bits[1]
+    var posting = jsonLd()
+    if (posting) {
+      var postedTitle = String(posting.title || '').trim()
+      var sameAsScreen =
+        !title ||
+        !postedTitle ||
+        title.toLowerCase().indexOf(postedTitle.toLowerCase()) !== -1 ||
+        postedTitle.toLowerCase().indexOf(title.toLowerCase()) !== -1
+
+      if (postedTitle && sameAsScreen) {
+        var iso = ''
+        if (posting.datePosted) {
+          var when = new Date(String(posting.datePosted))
+          if (!isNaN(when.getTime())) iso = when.toISOString()
+        }
+        return {
+          url: linkedInUrl(),
+          title: postedTitle,
+          company: String((posting.hiringOrganization || {}).name || '').trim(),
+          location: locationFromNode(posting) || '',
+          postedAt: iso,
+          description: stripHtml(String(posting.description || '')).slice(0, 20000),
+        }
       }
     }
 
-    var where = firstChunk(
-      pickText([
-        '.job-details-jobs-unified-top-card__primary-description-container .tvm__text--low-emphasis',
-        '.job-details-jobs-unified-top-card__primary-description-container',
-        '.job-details-jobs-unified-top-card__bullet',
-        '.jobs-unified-top-card__bullet',
-      ]),
-    )
+    if (!title) return null
 
-    var meta = pickText([
-      '.job-details-jobs-unified-top-card__primary-description-container',
-      '.job-details-jobs-unified-top-card__tertiary-description-container',
-      '.jobs-unified-top-card__subtitle-secondary-grouping',
-    ])
-    var postedAt = postedIso(meta.split('\u00b7'))
+    var company = paneCompany(pane)
+    if (!company) {
+      var hiring = docTitle.match(/^(.+?)\s+hiring\s+/i)
+      if (hiring) {
+        company = hiring[1].trim()
+      } else {
+        var bits = docTitle.split(/\s*\|\s*/)
+        if (bits.length > 1 && bits[1].length < 80 && !/linkedin/i.test(bits[1])) company = bits[1].trim()
+      }
+    }
 
-    var description = pickText(
-      [
-        '.jobs-description-content__text',
-        '.jobs-description__content',
-        '.jobs-box__html-content',
-        '#job-details',
-      ],
-      200,
-    )
-    if (!description) description = visibleDescription()
-
-    var url = window.location.href
-    try {
-      var currentJobId = new URL(url).searchParams.get('currentJobId')
-      if (currentJobId) url = 'https://www.linkedin.com/jobs/view/' + currentJobId + '/'
-    } catch (error) {
-      // Keep the page URL when it cannot be parsed.
+    var where = paneLocation(pane)
+    if (!where) {
+      var hiringIn = docTitle.match(/\s+hiring\s+.+?\s+in\s+(.+)$/i)
+      if (hiringIn) where = hiringIn[1].trim()
     }
 
     return {
-      url: url,
+      url: linkedInUrl(),
       title: title,
       company: company,
       location: where,
-      postedAt: postedAt,
-      description: description.slice(0, 20000),
+      postedAt: pane ? postedIso([text(pane)]) : '',
+      description: saneDescription(paneDescription(pane)).slice(0, 20000),
     }
   }
 

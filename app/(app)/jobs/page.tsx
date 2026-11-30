@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { JobCapture } from '@/components/JobCapture'
+import { LinkedInSearches } from '@/components/LinkedInSearches'
 import { RescoreButton } from '@/components/RescoreButton'
 import { Empty, PageHead, RoleChip, ScoreBadge, StatusChip } from '@/components/ui'
 import { getPrisma } from '@/lib/db'
@@ -62,6 +63,8 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
           </div>
           <JobCapture />
         </section>
+
+        <LinkedInSearches />
 
         <form method="get" className="panel" style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'end' }}>
           <div className="field" style={{ flex: '2 1 12rem' }}>
@@ -137,7 +140,10 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
                       <div className="role-cell">
                         <Link href={`/jobs/${job.id}`}>{job.title}</Link>
                         <span className="meta">
-                          {job.company} · {job.source}
+                          {job.company || 'company not captured'} ·{' '}
+                          <a href={job.externalUrl} target="_blank" rel="noreferrer noopener">
+                            {job.source} ↗
+                          </a>
                         </span>
                       </div>
                     </td>

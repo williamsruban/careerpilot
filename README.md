@@ -130,6 +130,10 @@ location and description from that tab, posts them to the dashboard, and the
 matcher scores the role against your three saved searches. Filter LinkedIn on
 its own **Past 24 hours** setting; the app does not run searches for you.
 
+The **Jobs** page also lists your nine target roles with Chennai, Bengaluru and
+Remote links. Each one opens LinkedIn's own search, already filtered to the
+past 24 hours and sorted newest first — the app never fetches those results.
+
 You are still responsible for following each site's terms. If a site forbids
 automation, enter it by hand.
 
@@ -137,7 +141,7 @@ automation, enter it by hand.
 
 ```bash
 npm run typecheck     # TypeScript, strict
-npm test              # 90 unit tests (vitest)
+npm test              # 97 unit tests (vitest)
 npm run test:e2e      # Playwright against a local fake ATS form
 npm run verify        # all three
 ```
