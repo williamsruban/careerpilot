@@ -1,0 +1,36 @@
+services:
+  app:
+    build:
+      context: .
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      # Overrides the dev .env path so the database lives on the volume.
+      DATABASE_URL: file:/app/data/careerpilot.db
+      DB_DRIVER: sqlite
+      NODE_ENV: production
+    volumes:
+      - careerpilot-data:/app/data
+    expose:
+      - "3000"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  careerpilot-data:
+  caddy-data:
+  caddy-config:

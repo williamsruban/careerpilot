@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Apply — Fake ATS</title>
+  </head>
+  <body>
+    <h1>Apply for Senior Full Stack Engineer</h1>
+
+    <form id="application" action="/submitted">
+      <p>
+        <label for="first_name">First name</label>
+        <input id="first_name" name="first_name" type="text" />
+      </p>
+      <p>
+        <label for="last_name">Last name</label>
+        <input id="last_name" name="last_name" type="text" />
+      </p>
+      <p>
+        <label for="email">Email address</label>
+        <input id="email" name="email" type="email" />
+      </p>
+      <p>
+        <label for="phone">Phone number</label>
+        <input id="phone" name="phone" type="tel" />
+      </p>
+      <p>
+        <label for="city">Current city</label>
+        <input id="city" name="city" type="text" />
+      </p>
+      <p>
+        <label for="linkedin">LinkedIn profile</label>
+        <input id="linkedin" name="linkedin" type="url" />
+      </p>
+      <p>
+        <label for="github">GitHub</label>
+        <input id="github" name="github" type="url" />
+      </p>
+      <p>
+        <label for="portfolio">Portfolio or website</label>
+        <input id="portfolio" name="portfolio" type="url" />
+      </p>
+      <p>
+        <label for="notice">Notice period</label>
+        <input id="notice" name="notice" type="text" />
+      </p>
+      <p>
+        <label for="current_ctc">Current CTC</label>
+        <input id="current_ctc" name="current_ctc" type="text" />
+      </p>
+      <p>
+        <label for="expected_ctc">Expected CTC</label>
+        <input id="expected_ctc" name="expected_ctc" type="text" />
+      </p>
+      <p>
+        <label for="authorization">Work authorization</label>
+        <input id="authorization" name="authorization" type="text" />
+      </p>
+      <p>
+        <label for="relocate">Willing to relocate?</label>
+        <input id="relocate" name="relocate" type="text" />
+      </p>
+      <p>
+        <label for="start">Earliest start date</label>
+        <input id="start" name="start" type="text" />
+      </p>
+
+      <!-- Free text: must be reported as manual, never filled. -->
+      <p>
+        <label for="why">Why do you want to work here?</label>
+        <textarea id="why" name="why" rows="4"></textarea>
+      </p>
+
+      <!-- Decoys: none of these may be touched. -->
+      <p>
+        <label for="password">Portal password</label>
+        <input id="password" name="password" type="password" />
+      </p>
+      <p>
+        <input name="q" type="search" placeholder="Search jobs" />
+      </p>
+      <p>
+        <input name="csrf" type="hidden" value="abc123" />
+      </p>
+      <p>
+        <label>
+          <input type="checkbox" name="newsletter" />
+          Send me the newsletter
+        </label>
+      </p>
+
+      <button type="submit" id="submit" onclick="window.__submitted = true; return false;">
+        Submit application
+      </button>
+      <button type="button" id="cancel">Cancel</button>
+    </form>
+  </body>
+</html>

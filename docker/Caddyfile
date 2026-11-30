@@ -1,0 +1,20 @@
+# Caddy terminates TLS and proxies to the app container.
+#
+# Local:      SITE_ADDRESS=localhost      -> http://localhost
+# Production: SITE_ADDRESS=jobs.example.com -> automatic HTTPS via Let's Encrypt
+#
+# Set SITE_ADDRESS in the shell or in the .env file next to docker-compose.yml.
+
+{$SITE_ADDRESS:localhost} {
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "geolocation=(), microphone=(), camera=()"
+		-Server
+	}
+
+	reverse_proxy app:3000
+}

@@ -1,0 +1,36 @@
+import { z } from 'zod'
+
+const schema = z.object({
+  DATABASE_URL: z.string().min(1, 'DATABASE_URL is required (see .env.example)'),
+  DB_DRIVER: z.enum(['sqlite', 'libsql']).default('sqlite'),
+  APP_PASSPHRASE_HASH: z
+    .string()
+    .min(1, 'APP_PASSPHRASE_HASH is empty. Run: npm run passphrase -- "your passphrase"'),
+  SESSION_SECRET: z.string().min(32, 'SESSION_SECRET must be at least 32 characters'),
+  EMBEDDINGS: z.enum(['auto', 'on', 'off']).default('auto'),
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+})
+
+export type Env = z.infer<typeof schema>
+
+let cached: Env | null = null
+
+/**
+ * Parsed once per process. Kept lazy so that importing a pure module (the
+ * matcher, the normaliser, a unit test) never requires a configured .env.
+ */
+export function getEnv(): Env {
+  if (cached) return cached
+  const parsed = schema.safeParse(process.env)
+  if (!parsed.success) {
+    const detail = parsed.error.issues.map((i) => `  - ${i.path.join('.')}: ${i.message}`).join('\n')
+    throw new Error(`CareerPilot is not configured:\n${detail}\n\nCopy .env.example to .env first.`)
+  }
+  cached = parsed.data
+  return cached
+}
+
+/** True when the app is running where the filesystem is not writable (Vercel). */
+export function isServerless(): boolean {
+  return process.env.VERCEL === '1' || process.env.AWS_LAMBDA_FUNCTION_NAME !== undefined
+}

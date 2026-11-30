@@ -1,0 +1,164 @@
+# CareerPilot AI
+
+A single-user job-search cockpit for full stack, Java and Laravel roles in
+Chennai, Bangalore and remote. It captures a posting once, scores it against
+your own saved searches, helps you prepare the application, fills forms with
+your own answers, and keeps the follow-ups honest.
+
+Nothing is scraped in bulk, nothing is submitted for you, and every score can
+be explained in a sentence.
+
+```
+Overview   the three things that need you today, and the shape of the funnel
+Jobs       capture a role, filter by family / city / score, open the detail
+Pipeline   a kanban board where each stage schedules its own follow-up
+Insights   applications per week, reply rate by family, score spread
+Profile    the two paragraphs the matcher reads
+Vault      the sixteen answers every application asks for
+Autofill   the extension and CLI, and exactly what they refuse to do
+Settings   what this instance runs on; export or delete everything
+```
+
+![Overview at 1440px, signed in with the sample data](docs/screenshots/overview-1440.png)
+
+A phone-sized view: [overview-390.png](docs/screenshots/overview-390.png).
+
+## What it is, and what it is not
+
+**Is:** a local-first record keeper. Your jobs, your scores, your letters and
+your answers live in one SQLite file you can copy, export or delete. The scorer
+is deterministic; local embeddings are optional and only ever add 30%.
+
+**Is not:** a scraper, a bulk applier, or an AI that writes claims about you.
+The letter engine assembles sentences from facts you stored. The fill engine
+types values you stored and has no code path that clicks a button.
+
+## Stack
+
+- Next.js 15 (App Router) and React 19, TypeScript
+- Prisma 7 with SQLite via `better-sqlite3`, or libSQL for Turso
+- Zod for every request body; argon2id passphrase; HMAC-signed session cookie
+- `@huggingface/transformers` (all-MiniLM-L6-v2) as an *optional* dependency
+- Plain CSS design system, no UI framework
+
+## Quick start
+
+Requires Node 22.18 or newer.
+
+```bash
+npm install
+
+# 1. Set your one passphrase. This writes APP_PASSPHRASE_HASH and, if empty,
+#    SESSION_SECRET into .env.
+cp .env.example .env
+npm run passphrase -- "a long passphrase you will remember" --write
+
+# 2. Create the database and load the sample data (optional but useful).
+npm run db:migrate
+npm run db:seed
+
+# 3. Run it.
+npm run dev
+```
+
+Open <http://localhost:3000> and sign in with the passphrase.
+
+The seed adds 12 roles, 3 saved searches, 6 applications at different stages
+and a sample autofill rule, so the dashboard has something to show. To start
+empty, skip `db:seed`.
+
+> The dev `.env` in this repository uses the passphrase `careerpilot-demo`.
+> Run the `passphrase` command above before you put anything real in it.
+
+## The matcher, in one paragraph
+
+Each job is scored out of 100: role family 40, keyword overlap 30, location 20,
+recency 10. Every point produces a sentence on the job page. When local
+embeddings are available, the description similarity is blended at 30% and the
+scorer is marked `HYBRID`; otherwise it stays `DETERMINISTIC`. If the model
+cannot load, the app says so in Settings and carries on — it never fails a
+request because of an optional dependency.
+
+Role detection is token-aware on purpose: `javascript` in a description does
+not make a role Java, and a Java title outvotes several React mentions in the
+body.
+
+## Assisted autofill
+
+Two surfaces, one engine (`extension/engine.js`):
+
+| | Extension | CLI |
+|---|---|---|
+| Trigger | You click **Fill this form** | You run `npm run assist -- <url> --fill` |
+| Scope | The tab you are looking at | The one URL you typed |
+| Submit | Never. You press it. | Never. You press it. |
+| Needs | Chrome, Developer mode | `agent-browser` |
+
+Load the extension: `chrome://extensions` → Developer mode → **Load unpacked**
+→ pick the `extension/` folder.
+
+```bash
+# Dry run: print the plan, change nothing.
+npm run assist -- https://boards.greenhouse.io/acme/jobs/123
+
+# Fill, print a diff, leave the tab open for you to review and submit.
+npm run assist -- https://boards.greenhouse.io/acme/jobs/123 --fill
+```
+
+The engine skips password fields, hidden inputs, checkboxes, search boxes and
+submit controls. It reports free-text questions such as “why this company” as
+*manual* and refuses to type into them. A field that already has a value is left
+alone unless you explicitly ask to overwrite.
+
+## Why LinkedIn is different
+
+LinkedIn's user agreement prohibits automated access and scraping. This app
+does not fetch linkedin.com at all: the job-capture endpoint refuses it and
+points you at the extension, which only reads the page you already have open.
+It never auto-submits, never navigates a queue and never runs on a timer. See
+[docs/COMPLIANCE.md](docs/COMPLIANCE.md) for the rule-to-code mapping.
+
+You are still responsible for following each site's terms. If a site forbids
+automation, enter it by hand.
+
+## Tests
+
+```bash
+npm run typecheck     # TypeScript, strict
+npm test              # 90 unit tests (vitest)
+npm run test:e2e      # Playwright against a local fake ATS form
+npm run verify        # all three
+```
+
+The e2e suite serves `tests/e2e/fake-ats.html` locally and asserts that the
+engine fills fourteen fields, touches none of the decoys, and never fires the
+submit handler.
+
+## Deploy
+
+Both paths are documented and use only free tiers:
+
+- **Oracle Cloud Always Free VM**, Docker Compose and Caddy with automatic
+  HTTPS — SQLite on a volume. See [docs/DEPLOY.md](docs/DEPLOY.md#oracle-always-free-vm).
+- **Vercel + Turso** — the same schema through the libSQL adapter. See
+  [docs/DEPLOY.md](docs/DEPLOY.md#vercel--turso).
+
+Full local setup, including the extension and CLI: [docs/SETUP.md](docs/SETUP.md).
+
+## Project layout
+
+```
+app/            routes: (app) shell, api/, login
+components/     server-rendered UI plus small client islands
+lib/            matcher, capture, letters, reminders, auth, db
+prisma/         schema, migration, seed
+extension/      MV3 manifest, engine.js, popup, capture
+cli/            assist.mjs
+tests/          unit (vitest) and e2e (playwright)
+docker/         Caddyfile and entrypoint
+docs/           setup, deploy, compliance
+```
+
+## License
+
+MIT. See [LICENSE](LICENSE).

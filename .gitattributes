@@ -1,0 +1,7 @@
+# Normalise line endings in the repository so a Windows checkout can still be
+# built by Docker: CRLF in docker/entrypoint.sh would break the container.
+* text=auto eol=lf
+*.sh text eol=lf
+*.png binary
+*.jpg binary
+*.ico binary

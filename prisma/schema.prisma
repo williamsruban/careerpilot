@@ -1,0 +1,161 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+enum RoleFamily {
+  FULLSTACK
+  JAVA
+  LARAVEL
+}
+
+enum WorkMode {
+  ONSITE
+  HYBRID
+  REMOTE
+}
+
+enum AppStatus {
+  SAVED
+  SCORED
+  PREPARING
+  READY
+  APPLIED
+  SCREENING
+  INTERVIEW
+  OFFER
+  REJECTED
+  WITHDRAWN
+}
+
+enum Scorer {
+  DETERMINISTIC
+  HYBRID
+}
+
+/// One person. There is exactly one row, with id "owner".
+model Profile {
+  id        String    @id @default("owner")
+  fullName  String    @default("")
+  email     String    @default("")
+  phone     String    @default("")
+  city      String    @default("Chennai")
+  headline  String    @default("")
+  summary   String    @default("")
+  linksJson String    @default("{}")
+  answersJson String  @default("{}")
+  updatedAt DateTime  @updatedAt
+}
+
+/// A saved search. Role family plus the locations to match against.
+model SearchProfile {
+  id             String   @id @default(cuid())
+  name           String
+  roleFamily     RoleFamily
+  keywordsJson   String   @default("[]")
+  locationsJson  String   @default("[]")
+  minScore       Int      @default(45)
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  scores MatchScore[]
+}
+
+model ResumeVariant {
+  id        String   @id @default(cuid())
+  name      String
+  contentMd String
+  /// JSON array. SQLite has no scalar lists.
+  tagsJson  String   @default("[]")
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  applications Application[]
+}
+
+model JobPosting {
+  id             String    @id @default(cuid())
+  source         String    @default("manual")
+  externalUrl    String
+  dedupeKey      String    @unique
+  title          String
+  company        String
+  location       String
+  workMode       WorkMode  @default(ONSITE)
+  roleFamily     RoleFamily?
+  descriptionMd  String    @default("")
+  salaryNote     String?
+  postedAt       DateTime?
+  capturedAt     DateTime  @default(now())
+  rawJson        String?
+  /// Float32 embedding of title+description. Bytes, because SQLite has no arrays.
+  embedding      Bytes?
+  embeddingModel String?
+
+  scores      MatchScore[]
+  application Application?
+
+  @@index([roleFamily])
+  @@index([capturedAt])
+}
+
+model MatchScore {
+  id              String        @id @default(cuid())
+  jobId           String
+  job             JobPosting    @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  searchProfileId String?
+  searchProfile   SearchProfile? @relation(fields: [searchProfileId], references: [id], onDelete: SetNull)
+  score           Int
+  scorer          Scorer        @default(DETERMINISTIC)
+  reasonsJson     String        @default("[]")
+  computedAt      DateTime      @default(now())
+
+  @@unique([jobId, searchProfileId])
+  @@index([score])
+}
+
+model Application {
+  id              String     @id @default(cuid())
+  jobId           String     @unique
+  job             JobPosting @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  status          AppStatus  @default(SAVED)
+  resumeVariantId String?
+  resumeVariant   ResumeVariant? @relation(fields: [resumeVariantId], references: [id], onDelete: SetNull)
+  coverLetterMd   String?
+  nextActionAt    DateTime?
+  notes           String?
+  appliedAt       DateTime?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  @@index([status])
+  @@index([nextActionAt])
+}
+
+/// A learned per-domain autofill mapping. Host is the site the form lives on.
+model AutofillRule {
+  id          String   @id @default(cuid())
+  host        String   @unique
+  fieldMapJson String  @default("{}")
+  verified    Boolean  @default(false)
+  enabled     Boolean  @default(true)
+  updatedAt   DateTime @updatedAt
+}
+
+model EventLog {
+  id         String   @id @default(cuid())
+  at         DateTime @default(now())
+  kind       String
+  detailJson String   @default("{}")
+
+  @@index([at])
+}
+
+model Setting {
+  key   String @id
+  value String
+}

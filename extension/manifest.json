@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "CareerPilot AI — assisted autofill",
+  "version": "1.0.0",
+  "description": "Fills application forms from your own CareerPilot answer vault. You review every field and you press submit.",
+  "permissions": ["activeTab", "scripting"],
+  "host_permissions": ["http://localhost:3000/*"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "CareerPilot AI"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'"
+  }
+}
