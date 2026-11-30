@@ -7,7 +7,7 @@ import {
   parseJobPostingHtml,
   sourceFromUrl,
 } from '@/lib/capture'
-import { handle, isAllowedOrigin, json, readJson, requireSession } from '@/lib/http'
+import { extensionCors, handle, isAllowedOrigin, json, readJson, requireSession, withExtensionCors } from '@/lib/http'
 import { detectRoleFamily, normalizeLocation } from '@/lib/normalize'
 import { recomputeScores } from '@/lib/scoring-service'
 import { hostOf } from '@/lib/capture'
@@ -20,6 +20,7 @@ const bodySchema = z.object({
   company: z.string().trim().max(200).optional(),
   location: z.string().trim().max(300).optional(),
   description: z.string().max(50_000).optional(),
+  postedAt: z.string().datetime().optional(),
   source: z.string().trim().max(100).optional(),
 })
 
@@ -58,6 +59,10 @@ async function fetchPage(url: string): Promise<string | null> {
 }
 
 export async function POST(request: Request) {
+  return withExtensionCors(request, () => captureJob(request))
+}
+
+async function captureJob(request: Request) {
   return handle(async () => {
     await requireSession()
     if (!isAllowedOrigin(request)) return json({ error: 'Bad origin.' }, { status: 403 })
@@ -104,7 +109,7 @@ export async function POST(request: Request) {
         company: input.company?.trim() || host.replace(/^www\./, ''),
         location: input.location?.trim() || '',
         descriptionMd: input.description?.trim() || '',
-        postedAt: null,
+        postedAt: input.postedAt ? new Date(input.postedAt) : null,
       }
     } else if (isBlockedForFetch(input.url)) {
       return json(
@@ -162,13 +167,9 @@ export async function POST(request: Request) {
   })
 }
 
-export async function OPTIONS() {
+export async function OPTIONS(request: Request) {
   return new Response(null, {
     status: 204,
-    headers: {
-      'access-control-allow-origin': '*',
-      'access-control-allow-headers': 'content-type',
-      'access-control-allow-methods': 'POST,OPTIONS',
-    },
+    headers: extensionCors(request),
   })
 }

@@ -116,6 +116,40 @@
       .foot a {
         color: var(--ink-3);
       }
+      details.cfg {
+        border: 1px solid var(--rule);
+        background: #fff;
+        border-radius: 2px;
+        padding: 0.35rem 0.5rem;
+        font-size: 11px;
+      }
+      details.cfg summary {
+        cursor: pointer;
+        color: var(--ink-3);
+      }
+      details.cfg summary b {
+        color: var(--ink);
+        font-weight: 500;
+      }
+      details.cfg label {
+        display: block;
+        margin: 0.4rem 0 0.15rem;
+        color: var(--ink-3);
+      }
+      details.cfg input {
+        width: 100%;
+        font: inherit;
+        font-size: 11px;
+        padding: 0.28rem 0.35rem;
+        border: 1px solid var(--rule);
+        border-radius: 2px;
+        background: var(--panel);
+        color: var(--ink);
+      }
+      details.cfg button {
+        margin-top: 0.35rem;
+        width: 100%;
+      }
     </style>
   </head>
   <body>
@@ -129,6 +163,13 @@
         leave this page.
       </p>
 
+      <details class="cfg">
+        <summary>Dashboard: <b id="base-label">…</b></summary>
+        <label for="base">Where the dashboard runs</label>
+        <input id="base" type="url" spellcheck="false" autocomplete="off" />
+        <button id="save-base" class="secondary" type="button">Use this dashboard</button>
+      </details>
+
       <div class="row">
         <button id="fill">Fill this form</button>
         <button id="save" class="secondary">Save this job</button>
@@ -138,7 +179,7 @@
     </main>
 
     <div class="foot">
-      <a href="http://localhost:3000/autofill" target="_blank" rel="noreferrer">Open the dashboard</a> · you press submit
+      <a id="dash" href="https://careerpilot-bice-sigma.vercel.app/autofill" target="_blank" rel="noreferrer">Open the dashboard</a> · you press submit
     </div>
 
     <script src="popup.js"></script>

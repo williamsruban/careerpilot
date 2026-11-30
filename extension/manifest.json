@@ -1,10 +1,13 @@
 {
   "manifest_version": 3,
   "name": "CareerPilot AI — assisted autofill",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Fills application forms from your own CareerPilot answer vault. You review every field and you press submit.",
-  "permissions": ["activeTab", "scripting"],
-  "host_permissions": ["http://localhost:3000/*"],
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": [
+    "https://careerpilot-bice-sigma.vercel.app/*",
+    "http://localhost:3000/*"
+  ],
   "action": {
     "default_popup": "popup.html",
     "default_title": "CareerPilot AI"

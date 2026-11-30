@@ -67,8 +67,8 @@ The seed adds 12 roles, 3 saved searches, 6 applications at different stages
 and a sample autofill rule, so the dashboard has something to show. To start
 empty, skip `db:seed`.
 
-> The dev `.env` in this repository uses the passphrase `careerpilot-demo`.
-> Run the `passphrase` command above before you put anything real in it.
+> `npm run passphrase -- "a long passphrase" --write` replaces the hash in
+> `.env`. That file stays out of git; the hash is the only way in.
 
 ## The matcher, in one paragraph
 
@@ -97,6 +97,12 @@ Two surfaces, one engine (`extension/engine.js`):
 Load the extension: `chrome://extensions` → Developer mode → **Load unpacked**
 → pick the `extension/` folder.
 
+The popup starts with a **Dashboard** field near the top; it defaults to the
+deployed instance and remembers whatever you type there. Point it at
+`http://localhost:3000` to use the local copy instead. The popup sends your
+dashboard session cookie, so sign in to that instance in the same browser
+profile first — the status line tells you which of the two is wrong.
+
 ```bash
 # Dry run: print the plan, change nothing.
 npm run assist -- https://boards.greenhouse.io/acme/jobs/123
@@ -117,6 +123,12 @@ does not fetch linkedin.com at all: the job-capture endpoint refuses it and
 points you at the extension, which only reads the page you already have open.
 It never auto-submits, never navigates a queue and never runs on a timer. See
 [docs/COMPLIANCE.md](docs/COMPLIANCE.md) for the rule-to-code mapping.
+
+To add a LinkedIn role, open the posting in your normal browser session and
+click **Save this job**. The extension reads the visible title, company,
+location and description from that tab, posts them to the dashboard, and the
+matcher scores the role against your three saved searches. Filter LinkedIn on
+its own **Past 24 hours** setting; the app does not run searches for you.
 
 You are still responsible for following each site's terms. If a site forbids
 automation, enter it by hand.

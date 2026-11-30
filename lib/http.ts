@@ -46,10 +46,33 @@ export function isAllowedOrigin(request: Request): boolean {
   }
 }
 
-export const EXTENSION_CORS = {
-  'access-control-allow-origin': '*',
-  'access-control-allow-headers': 'content-type',
-  'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
+/**
+ * CORS headers for the extension. The popup sends the session cookie
+ * (`credentials: 'include'`), and a wildcard origin is illegal on a
+ * credentialed response — so the requesting extension origin is echoed back.
+ * Only extension origins qualify; a web page never gets these headers.
+ */
+export function extensionCors(request: Request): Record<string, string> {
+  const origin = request.headers.get('origin') ?? ''
+  if (!origin.startsWith('chrome-extension://') && !origin.startsWith('moz-extension://')) return {}
+  return {
+    'access-control-allow-origin': origin,
+    'access-control-allow-credentials': 'true',
+    'access-control-allow-headers': 'content-type',
+    'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
+    vary: 'origin',
+  }
+}
+
+/** Adds the extension CORS headers to whatever the handler returned. */
+export async function withExtensionCors(
+  request: Request,
+  run: () => Promise<Response>,
+): Promise<Response> {
+  const response = await run()
+  const headers = new Headers(response.headers)
+  for (const [key, value] of Object.entries(extensionCors(request))) headers.set(key, value)
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
 }
 
 export async function handle(fn: () => Promise<Response>): Promise<Response> {

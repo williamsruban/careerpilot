@@ -1,6 +1,14 @@
 import { z } from 'zod'
 import { getPrisma } from '@/lib/db'
-import { EXTENSION_CORS, handle, isAllowedOrigin, json, readJson, requireSession } from '@/lib/http'
+import {
+  extensionCors,
+  handle,
+  isAllowedOrigin,
+  json,
+  readJson,
+  requireSession,
+  withExtensionCors,
+} from '@/lib/http'
 
 export const dynamic = 'force-dynamic'
 
@@ -18,6 +26,10 @@ const DAY_MS = 86_400_000
  * the last 24 hours.
  */
 export async function POST(request: Request) {
+  return withExtensionCors(request, () => recordFill(request))
+}
+
+async function recordFill(request: Request) {
   return handle(async () => {
     await requireSession()
     if (!isAllowedOrigin(request)) return json({ error: 'Bad origin.' }, { status: 403 })
@@ -48,7 +60,6 @@ export async function POST(request: Request) {
           remaining: Math.max(0, cap - used),
           message: `Daily autofill cap reached (${used}/${cap}). Fill the rest by hand, or raise the cap in Settings.`,
         },
-        { headers: EXTENSION_CORS },
       )
     }
 
@@ -63,11 +74,10 @@ export async function POST(request: Request) {
 
     return json(
       { allowed: true, cap, used: used + parsed.data.filled, remaining: Math.max(0, cap - used - parsed.data.filled) },
-      { headers: EXTENSION_CORS },
     )
   })
 }
 
-export async function OPTIONS() {
-  return new Response(null, { status: 204, headers: EXTENSION_CORS })
+export async function OPTIONS(request: Request) {
+  return new Response(null, { status: 204, headers: extensionCors(request) })
 }

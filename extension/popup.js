@@ -2,16 +2,60 @@
  * Popup: the only place a person triggers a fill or a save. Everything is
  * injected into the active tab on that click via chrome.scripting, so the
  * extension holds no standing host access to job sites.
+ *
+ * The dashboard URL is configurable because the same build talks to the local
+ * dev server and to the deployed instance. Requests carry the dashboard's
+ * session cookie, so sign in to that instance in this browser first.
  */
-const API_BASE = 'http://localhost:3000'
+const DEFAULT_BASE = 'https://careerpilot-bice-sigma.vercel.app'
 
 const statusEl = document.getElementById('status')
 const fillButton = document.getElementById('fill')
 const saveButton = document.getElementById('save')
+const baseInput = document.getElementById('base')
+const baseButton = document.getElementById('save-base')
+const baseLabel = document.getElementById('base-label')
+const dashLink = document.getElementById('dash')
+
+let apiBase = DEFAULT_BASE
 
 function say(text, tone) {
   statusEl.textContent = text
   statusEl.dataset.tone = tone || ''
+}
+
+function normaliseBase(value) {
+  let base = String(value || '').trim()
+  if (!base) return DEFAULT_BASE
+  if (!/^https?:\/\//i.test(base)) base = 'https://' + base
+  return base.replace(/\/+$/, '')
+}
+
+async function loadBase() {
+  try {
+    const stored = await chrome.storage.local.get('apiBase')
+    if (stored && stored.apiBase) apiBase = normaliseBase(stored.apiBase)
+  } catch (error) {
+    // Storage is optional; fall back to the compiled default.
+  }
+  baseLabel.textContent = apiBase.replace(/^https?:\/\//, '')
+  baseInput.value = apiBase
+  dashLink.href = apiBase + '/autofill'
+}
+
+async function health() {
+  try {
+    const response = await fetch(apiBase + '/api/answers', { credentials: 'include', cache: 'no-store' })
+    if (response.status === 401) {
+      say('Dashboard is running. Open it, sign in, then come back.', 'warn')
+    } else if (!response.ok) {
+      say(`Dashboard answered ${response.status}. Check the URL under Dashboard.`, 'bad')
+    } else {
+      say('Ready. Signed in to the dashboard.', 'ok')
+    }
+  } catch (error) {
+    say(`Dashboard not reachable at ${apiBase}. Check the URL under Dashboard.`, 'bad')
+  }
 }
 
 async function activeTab() {
@@ -26,26 +70,50 @@ function isJobSite(url) {
   )
 }
 
-function isApplicationPage(url) {
-  return /(apply|application|jobs?\/)/i.test(url)
-}
-
 async function inject(tabId, files) {
   await chrome.scripting.executeScript({ target: { tabId }, files })
 }
 
-async function sameOriginApi(path, options) {
-  const response = await fetch(API_BASE + path, options)
+async function api(path, options) {
+  const response = await fetch(apiBase + path, {
+    credentials: 'include',
+    cache: 'no-store',
+    ...options,
+  })
   const data = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(data.error || `Dashboard said ${response.status}.`)
+  if (!response.ok) {
+    if (response.status === 401) throw new Error('Not signed in. Open the dashboard, sign in, then try again.')
+    throw new Error(data.error || `Dashboard said ${response.status}.`)
+  }
   return data
 }
+
+baseButton.addEventListener('click', async () => {
+  baseButton.disabled = true
+  try {
+    apiBase = normaliseBase(baseInput.value)
+    try {
+      await chrome.storage.local.set({ apiBase })
+    } catch (error) {
+      // Keep the in-memory value even when storage is unavailable.
+    }
+    baseInput.value = apiBase
+    baseLabel.textContent = apiBase.replace(/^https?:\/\//, '')
+    dashLink.href = apiBase + '/autofill'
+    await health()
+  } finally {
+    baseButton.disabled = false
+  }
+})
+
+const ready = loadBase().then(health)
 
 fillButton.addEventListener('click', async () => {
   fillButton.disabled = true
   saveButton.disabled = true
 
   try {
+    await ready
     const tab = await activeTab()
 
     if (!isJobSite(tab.url || '')) {
@@ -53,7 +121,7 @@ fillButton.addEventListener('click', async () => {
       return
     }
 
-    const { answers } = await sameOriginApi('/api/answers')
+    const { answers } = await api('/api/answers')
     if (!answers || Object.keys(answers).length === 0) {
       say('Your answer vault is empty. Fill it in the dashboard first.', 'warn')
       return
@@ -90,7 +158,7 @@ fillButton.addEventListener('click', async () => {
     statusEl.dataset.tone = 'ok'
     statusEl.textContent = `Filled ${result.filled} field${result.filled === 1 ? '' : 's'}. Review them, then submit yourself.\n\n${lines.slice(0, 6).join('\n')}`
 
-    await sameOriginApi('/api/fill', {
+    await api('/api/fill', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ host: new URL(tab.url).hostname, url: tab.url, filled: 1 }),
@@ -108,6 +176,7 @@ saveButton.addEventListener('click', async () => {
   saveButton.disabled = true
 
   try {
+    await ready
     const tab = await activeTab()
     if (!isJobSite(tab.url || '')) {
       say('This page does not look like a job posting.', 'warn')
@@ -120,18 +189,23 @@ saveButton.addEventListener('click', async () => {
       func: () => window.CPSave.capture(),
     })
 
-    if (!result) {
+    if (!result || !result.title) {
       say('Could not read anything useful from this page.', 'bad')
       return
     }
 
-    const data = await sameOriginApi('/api/jobs', {
+    const data = await api('/api/jobs', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ ...result, url: tab.url, source: 'extension' }),
     })
 
-    say(data.duplicate ? 'Already in your list. Rescored it.' : 'Saved and scored. Open the dashboard to see it.', 'ok')
+    say(
+      data.duplicate
+        ? 'Already in your list. Rescored it against your searches.'
+        : 'Saved and scored. Open the dashboard to review it.',
+      'ok',
+    )
   } catch (error) {
     say(String(error.message || error), 'bad')
   } finally {
@@ -139,10 +213,3 @@ saveButton.addEventListener('click', async () => {
     saveButton.disabled = false
   }
 })
-
-// Tell the person up front if the dashboard is not running.
-fetch(API_BASE + '/api/answers', { method: 'GET' })
-  .then((response) => {
-    if (response.status === 401) say('Dashboard is running. Sign in there first.', 'warn')
-  })
-  .catch(() => say('Dashboard is not reachable at localhost:3000. Start it with npm run dev.', 'bad'))
