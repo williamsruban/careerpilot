@@ -8,7 +8,7 @@ export function PageHead({
   sub,
   children,
 }: {
-  kicker?: string
+  kicker?: React.ReactNode
   title: string
   sub?: string
   children?: React.ReactNode

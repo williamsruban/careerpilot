@@ -1,3 +1,19 @@
+/**
+ * The dashboard is a one-person tool, so "today" means the owner's today, not
+ * the server's. Vercel runs in UTC; without this an IST evening shows the
+ * previous date on the overview.
+ */
+export const APP_TIME_ZONE = process.env.APP_TIMEZONE?.trim() || 'Asia/Kolkata'
+
+export function todayLabel(now: Date = new Date(), timeZone: string = APP_TIME_ZONE): string {
+  return new Intl.DateTimeFormat('en-GB', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    timeZone,
+  }).format(now)
+}
+
 export function relativeDays(date: Date | null | undefined, now = new Date()): string {
   if (!date) return 'no date'
   const diff = Math.round((now.getTime() - date.getTime()) / 86_400_000)

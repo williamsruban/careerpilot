@@ -1,8 +1,9 @@
 import Link from 'next/link'
 import { Funnel } from '@/components/Funnel'
+import { TodayKicker } from '@/components/TodayKicker'
 import { Empty, PageHead, ScoreBadge, StatusChip } from '@/components/ui'
 import { getPrisma } from '@/lib/db'
-import { inDays, relativeDays } from '@/lib/format'
+import { APP_TIME_ZONE, inDays, relativeDays, todayLabel } from '@/lib/format'
 import { bestScore } from '@/lib/match'
 import { FOLLOW_UP_TEXT, RESPONDED_STAGES, type Stage } from '@/lib/reminders'
 
@@ -43,16 +44,12 @@ export default async function OverviewPage() {
 
   const strongest = ranked[0]?.best?.score ?? 0
 
-  const today = new Intl.DateTimeFormat('en-GB', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-  }).format(now)
+  const today = todayLabel(now)
 
   return (
     <>
       <PageHead
-        kicker={today}
+        kicker={<TodayKicker initial={today} timeZone={APP_TIME_ZONE} />}
         title="What needs you today"
         sub="Only three things: the applications that have gone quiet, the roles worth preparing, and the ones to close out."
       >
