@@ -6,9 +6,9 @@ import {
   isAllowedOrigin,
   json,
   readJson,
-  requireSession,
   withExtensionCors,
 } from '@/lib/http'
+import { requireUser } from '@/lib/tenancy'
 
 export const dynamic = 'force-dynamic'
 
@@ -17,9 +17,9 @@ const answersSchema = z.record(z.string(), z.string())
 export async function GET(request: Request) {
   return withExtensionCors(request, () =>
     handle(async () => {
-      await requireSession()
+      const user = await requireUser()
       const db = await getPrisma()
-      const profile = await db.profile.findUnique({ where: { id: 'owner' } })
+      const profile = await db.profile.findUnique({ where: { userId: user.id } })
       const answers = profile ? (JSON.parse(profile.answersJson || '{}') as Record<string, string>) : {}
       return json({ answers })
     }),
@@ -29,7 +29,7 @@ export async function GET(request: Request) {
 export async function PUT(request: Request) {
   return withExtensionCors(request, () =>
     handle(async () => {
-      await requireSession()
+      const user = await requireUser()
       if (!isAllowedOrigin(request)) return json({ error: 'Bad origin.' }, { status: 403 })
 
       const parsed = answersSchema.safeParse(await readJson(request))
@@ -37,12 +37,12 @@ export async function PUT(request: Request) {
 
       const db = await getPrisma()
       await db.profile.upsert({
-        where: { id: 'owner' },
-        create: { id: 'owner', answersJson: JSON.stringify(parsed.data) },
+        where: { userId: user.id },
+        create: { userId: user.id, answersJson: JSON.stringify(parsed.data) },
         update: { answersJson: JSON.stringify(parsed.data) },
       })
 
-      await db.eventLog.create({ data: { kind: 'answers.saved', detailJson: '{}' } })
+      await db.eventLog.create({ data: { userId: user.id, kind: 'answers.saved', detailJson: '{}' } })
       return json({ ok: true, count: Object.keys(parsed.data).length })
     }),
   )

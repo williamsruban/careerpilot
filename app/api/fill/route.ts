@@ -6,9 +6,9 @@ import {
   isAllowedOrigin,
   json,
   readJson,
-  requireSession,
   withExtensionCors,
 } from '@/lib/http'
+import { requireUser } from '@/lib/tenancy'
 
 export const dynamic = 'force-dynamic'
 
@@ -31,18 +31,22 @@ export async function POST(request: Request) {
 
 async function recordFill(request: Request) {
   return handle(async () => {
-    await requireSession()
+    const user = await requireUser()
     if (!isAllowedOrigin(request)) return json({ error: 'Bad origin.' }, { status: 403 })
 
     const parsed = schema.safeParse(await readJson(request))
     if (!parsed.success) return json({ error: 'Malformed fill request.' }, { status: 400 })
 
     const db = await getPrisma()
-    const capSetting = await db.setting.findUnique({ where: { key: 'autofill.dailyCap' } })
+    const capSetting = await db.setting.findUnique({
+      where: { userId_key: { userId: user.id, key: 'autofill.dailyCap' } },
+    })
     const cap = Number(capSetting?.value ?? '20') || 20
 
     const since = new Date(Date.now() - DAY_MS)
-    const recent = await db.eventLog.findMany({ where: { kind: 'autofill.filled', at: { gte: since } } })
+    const recent = await db.eventLog.findMany({
+      where: { userId: user.id, kind: 'autofill.filled', at: { gte: since } },
+    })
     const used = recent.reduce((sum, event) => {
       try {
         return sum + (Number((JSON.parse(event.detailJson) as { filled?: number }).filled) || 0)
@@ -66,6 +70,7 @@ async function recordFill(request: Request) {
     if (parsed.data.filled > 0) {
       await db.eventLog.create({
         data: {
+          userId: user.id,
           kind: 'autofill.filled',
           detailJson: JSON.stringify({ host: parsed.data.host, url: parsed.data.url, filled: parsed.data.filled }),
         },

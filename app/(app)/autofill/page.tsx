@@ -1,14 +1,16 @@
 import { AutofillSettings } from '@/components/AutofillSettings'
 import { PageHead } from '@/components/ui'
 import { getPrisma } from '@/lib/db'
+import { requirePageUser } from '@/lib/tenancy'
 
 export const dynamic = 'force-dynamic'
 
 export default async function AutofillPage() {
+  const user = await requirePageUser()
   const db = await getPrisma()
   const [capSetting, rules] = await Promise.all([
-    db.setting.findUnique({ where: { key: 'autofill.dailyCap' } }),
-    db.autofillRule.findMany({ orderBy: { host: 'asc' } }),
+    db.setting.findUnique({ where: { userId_key: { userId: user.id, key: 'autofill.dailyCap' } } }),
+    db.autofillRule.findMany({ where: { userId: user.id }, orderBy: { host: 'asc' } }),
   ])
 
   const cap = Number(capSetting?.value ?? '20') || 20

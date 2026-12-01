@@ -1,5 +1,6 @@
 import { PageHead } from '@/components/ui'
 import { getPrisma } from '@/lib/db'
+import { requirePageUser } from '@/lib/tenancy'
 import { RESPONDED_STAGES, type Stage } from '@/lib/reminders'
 
 export const dynamic = 'force-dynamic'
@@ -7,11 +8,12 @@ export const dynamic = 'force-dynamic'
 const WEEK_MS = 7 * 86_400_000
 
 export default async function InsightsPage() {
+  const user = await requirePageUser()
   const db = await getPrisma()
   const now = new Date()
 
-  const applications = await db.application.findMany({ include: { job: true } })
-  const scores = await db.matchScore.findMany({ include: { job: true } })
+  const applications = await db.application.findMany({ where: { userId: user.id }, include: { job: true } })
+  const scores = await db.matchScore.findMany({ where: { userId: user.id }, include: { job: true } })
 
   // Applications per week, last 8 weeks.
   const weeks = Array.from({ length: 8 }, (_, index) => {

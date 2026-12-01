@@ -9,15 +9,19 @@ export const dynamic = 'force-dynamic'
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const session = await currentSession()
   if (!session) redirect('/login')
+  const userId = session.sub
 
   const db = await getPrisma()
   const [profile, jobCount, pipelineCount, dueCount] = await Promise.all([
-    db.profile.findUnique({ where: { id: 'owner' } }),
-    db.jobPosting.count(),
+    db.profile.findUnique({ where: { userId } }),
+    db.jobPosting.count({ where: { userId } }),
     db.application.count({
-      where: { status: { in: ['SAVED', 'SCORED', 'PREPARING', 'READY', 'APPLIED', 'SCREENING', 'INTERVIEW'] } },
+      where: {
+        userId,
+        status: { in: ['SAVED', 'SCORED', 'PREPARING', 'READY', 'APPLIED', 'SCREENING', 'INTERVIEW'] },
+      },
     }),
-    db.application.count({ where: { nextActionAt: { lte: new Date() } } }),
+    db.application.count({ where: { userId, nextActionAt: { lte: new Date() } } }),
   ])
 
   const name = profile?.fullName?.trim() || 'You'

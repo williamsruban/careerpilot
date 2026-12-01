@@ -7,7 +7,9 @@ import {
   parseJobPostingHtml,
   sourceFromUrl,
 } from '@/lib/capture'
-import { extensionCors, handle, isAllowedOrigin, json, readJson, requireSession, withExtensionCors } from '@/lib/http'
+import { extensionCors, handle, isAllowedOrigin, json, readJson, withExtensionCors } from '@/lib/http'
+import { requireUser } from '@/lib/tenancy'
+import { withUsage } from '@/lib/billing/usage'
 import { detectRoleFamily, normalizeLocation } from '@/lib/normalize'
 import { recomputeScores } from '@/lib/scoring-service'
 import { hostOf } from '@/lib/capture'
@@ -64,7 +66,7 @@ export async function POST(request: Request) {
 
 async function captureJob(request: Request) {
   return handle(async () => {
-    await requireSession()
+    const user = await requireUser()
     if (!isAllowedOrigin(request)) return json({ error: 'Bad origin.' }, { status: 403 })
 
     const parsed = bodySchema.safeParse(await readJson(request))
@@ -85,10 +87,13 @@ async function captureJob(request: Request) {
 
     const db = await getPrisma()
     const key = dedupeKeyFor({ url: input.url, title: input.title, company: input.company })
-    const existing = await db.jobPosting.findUnique({ where: { dedupeKey: key } })
+    const existing = await db.jobPosting.findUnique({
+      where: { userId_dedupeKey: { userId: user.id, dedupeKey: key } },
+    })
 
     if (existing) {
-      await recomputeScores(db, existing.id)
+      // Already captured and scored once. Do not spend a match on a duplicate;
+      // the Rescore button is the explicit path.
       return json({ id: existing.id, duplicate: true })
     }
 
@@ -145,23 +150,34 @@ async function captureJob(request: Request) {
     const location = normalizeLocation(captured.location || '')
     const roleFamily = detectRoleFamily(captured.title, captured.descriptionMd)
 
-    const job = await db.jobPosting.create({
-      data: {
-        source: input.source ?? sourceFromUrl(input.url),
-        externalUrl: canonicalUrl(input.url),
-        dedupeKey: key,
-        title: captured.title,
-        company: captured.company,
-        location: captured.location,
-        workMode: location.workMode,
-        roleFamily,
-        descriptionMd: captured.descriptionMd,
-        postedAt: captured.postedAt,
-      },
-    })
+    const job = await withUsage(db, user.id, 'jobs', async () => {
+      const created = await db.jobPosting.create({
+        data: {
+          userId: user.id,
+          source: input.source ?? sourceFromUrl(input.url),
+          externalUrl: canonicalUrl(input.url),
+          dedupeKey: key,
+          title: captured.title,
+          company: captured.company,
+          location: captured.location,
+          workMode: location.workMode,
+          roleFamily,
+          descriptionMd: captured.descriptionMd,
+          postedAt: captured.postedAt,
+        },
+      })
 
-    await recomputeScores(db, job.id)
-    await db.eventLog.create({ data: { kind: 'job.captured', detailJson: JSON.stringify({ jobId: job.id, source: job.source }) } })
+      await recomputeScores(db, created.id, user.id)
+      await db.eventLog.create({
+        data: {
+          userId: user.id,
+          kind: 'job.captured',
+          detailJson: JSON.stringify({ jobId: created.id, source: created.source }),
+        },
+      })
+
+      return created
+    })
 
     return json({ id: job.id, duplicate: false }, { status: 201 })
   })

@@ -1,9 +1,10 @@
 # CareerPilot AI
 
-A single-user job-search cockpit for full stack, Java and Laravel roles in
-Chennai, Bangalore and remote. It captures a posting once, scores it against
-your own saved searches, helps you prepare the application, fills forms with
-your own answers, and keeps the follow-ups honest.
+A job-search cockpit for full stack, Java and Laravel roles in Chennai,
+Bangalore and remote. Each account keeps its own jobs, scores, letters and
+answers. It captures a posting once, scores it against your own saved searches,
+helps you prepare the application, fills forms with your own answers, and keeps
+the follow-ups honest.
 
 Nothing is scraped in bulk, nothing is submitted for you, and every score can
 be explained in a sentence.
@@ -37,7 +38,8 @@ types values you stored and has no code path that clicks a button.
 
 - Next.js 15 (App Router) and React 19, TypeScript
 - Prisma 7 with SQLite via `better-sqlite3`, or libSQL for Turso
-- Zod for every request body; argon2id passphrase; HMAC-signed session cookie
+- Zod for every request body; argon2id passphrase or email + password;
+  HMAC-signed session cookie scoped to a user id
 - `@huggingface/transformers` (all-MiniLM-L6-v2) as an *optional* dependency
 - Plain CSS design system, no UI framework
 
@@ -55,13 +57,16 @@ npm run passphrase -- "a long passphrase you will remember" --write
 
 # 2. Create the database and load the sample data (optional but useful).
 npm run db:migrate
+npm run db:billing:seed   # owner user + Free/Pro plan rows
 npm run db:seed
 
 # 3. Run it.
 npm run dev
 ```
 
-Open <http://localhost:3000> and sign in with the passphrase.
+Open <http://localhost:3000> and sign in with the passphrase. The passphrase is
+the owner/admin door; `/register` creates a customer account with email and
+password, with its own data.
 
 The seed adds 12 roles, 3 saved searches, 6 applications at different stages
 and a sample autofill rule, so the dashboard has something to show. To start
@@ -69,6 +74,25 @@ empty, skip `db:seed`.
 
 > `npm run passphrase -- "a long passphrase" --write` replaces the hash in
 > `.env`. That file stays out of git; the hash is the only way in.
+
+## Accounts, plans and limits
+
+- **Owner door:** the passphrase, mapped to `User(id="owner", role=ADMIN)`.
+- **Customer door:** `POST /api/auth/register` (or `/register`), email +
+  password, argon2id, rate-limited. Every job, score, application and setting
+  is scoped by `userId`.
+- **Free:** 10 job captures/day, 10 match analyses/day.
+- **Pro:** 100 job captures/day, 100 match analyses/day. ₹199/month or
+  ₹1,999/year; prices come from `lib/billing/plans.ts` and can be overridden
+  with `CAREERPILOT_PRO_MONTHLY_PRICE` / `..._YEARLY_PRICE`.
+- Limits are enforced server-side by `lib/billing/usage.ts` with an atomic
+  conditional upsert. A failed operation refunds its reservation. Exceeding a
+  limit returns `402` with `code: "UPGRADE_REQUIRED"`.
+- Resume tailoring, interview prep and job alerts are **not** metered or sold
+  yet; they are roadmap items, not part of the current paid promise.
+
+Billing uses Razorpay in Test Mode only. See [docs/SAAS.md](docs/SAAS.md) for
+the phase log, the migration ordering on Turso, and the go-live checklist.
 
 ## The matcher, in one paragraph
 
@@ -141,7 +165,7 @@ automation, enter it by hand.
 
 ```bash
 npm run typecheck     # TypeScript, strict
-npm test              # 97 unit tests (vitest)
+npm test              # 121 unit tests (vitest)
 npm run test:e2e      # Playwright against a local fake ATS form
 npm run verify        # all three
 ```
@@ -164,10 +188,10 @@ Full local setup, including the extension and CLI: [docs/SETUP.md](docs/SETUP.md
 ## Project layout
 
 ```
-app/            routes: (app) shell, api/, login
+app/            routes: (app) shell, api/, login, register
 components/     server-rendered UI plus small client islands
-lib/            matcher, capture, letters, reminders, auth, db
-prisma/         schema, migration, seed
+lib/            matcher, capture, letters, reminders, auth, db, tenancy, billing
+prisma/         schema, migrations, seed
 extension/      MV3 manifest, engine.js, popup, capture
 cli/            assist.mjs
 tests/          unit (vitest) and e2e (playwright)

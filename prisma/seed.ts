@@ -5,6 +5,7 @@ import { canonicalUrl, dedupeKeyFor, sourceFromUrl } from '../lib/capture'
 import { detectRoleFamily, normalizeLocation } from '../lib/normalize'
 import { scoreJob } from '../lib/match'
 import { nextActionFor } from '../lib/reminders'
+import { DEFAULT_SEARCHES } from '../lib/search-defaults'
 
 const databaseUrl = process.env.DATABASE_URL ?? 'file:./prisma/dev.db'
 const driver = process.env.DB_DRIVER ?? 'sqlite'
@@ -21,26 +22,7 @@ const adapter =
 
 const prisma = new PrismaClient({ adapter } as never)
 
-const SEARCHES = [
-  {
-    name: 'Full stack — React + Node',
-    roleFamily: 'FULLSTACK' as const,
-    keywords: ['full stack', 'react', 'react.js', 'node', 'node.js', 'typescript', 'javascript', 'rest api', 'mysql', 'mongodb', 'postgresql'],
-    locations: ['Chennai', 'Bangalore', 'Remote'],
-  },
-  {
-    name: 'Java — Spring Boot',
-    roleFamily: 'JAVA' as const,
-    keywords: ['java', 'spring boot', 'spring', 'hibernate', 'microservices', 'rest api', 'jwt', 'mysql', 'mongodb', 'postgresql'],
-    locations: ['Chennai', 'Bangalore', 'Remote'],
-  },
-  {
-    name: 'Laravel — PHP',
-    roleFamily: 'LARAVEL' as const,
-    keywords: ['laravel', 'php', 'codeigniter', 'eloquent', 'mysql', 'rest api', 'jwt'],
-    locations: ['Chennai', 'Bangalore', 'Remote'],
-  },
-]
+const SEARCHES = DEFAULT_SEARCHES
 
 const JOBS = [
   {
@@ -187,15 +169,22 @@ const PROFILE = {
 }
 
 async function main() {
-  await prisma.profile.upsert({
+  await prisma.user.upsert({
     where: { id: 'owner' },
-    create: { id: 'owner', ...PROFILE },
+    create: { id: 'owner', name: PROFILE.fullName, role: 'ADMIN' },
+    update: { name: PROFILE.fullName },
+  })
+
+  await prisma.profile.upsert({
+    where: { userId: 'owner' },
+    create: { id: 'owner', userId: 'owner', ...PROFILE },
     update: PROFILE,
   })
 
   for (const search of SEARCHES) {
-    const existing = await prisma.searchProfile.findFirst({ where: { name: search.name } })
+    const existing = await prisma.searchProfile.findFirst({ where: { userId: 'owner', name: search.name } })
     const data = {
+      userId: 'owner',
       name: search.name,
       roleFamily: search.roleFamily,
       keywordsJson: JSON.stringify(search.keywords),
@@ -207,7 +196,7 @@ async function main() {
     else await prisma.searchProfile.create({ data })
   }
 
-  const searches = await prisma.searchProfile.findMany()
+  const searches = await prisma.searchProfile.findMany({ where: { userId: 'owner' } })
 
   const variants = [
     { name: 'Full stack — React, Node', tags: ['react', 'node', 'typescript'], isDefault: true },
@@ -215,10 +204,11 @@ async function main() {
     { name: 'Laravel — PHP', tags: ['laravel', 'php'], isDefault: false },
   ]
   for (const variant of variants) {
-    const existing = await prisma.resumeVariant.findFirst({ where: { name: variant.name } })
+    const existing = await prisma.resumeVariant.findFirst({ where: { userId: 'owner', name: variant.name } })
     if (!existing) {
       await prisma.resumeVariant.create({
         data: {
+          userId: 'owner',
           name: variant.name,
           tagsJson: JSON.stringify(variant.tags),
           isDefault: variant.isDefault,
@@ -232,13 +222,15 @@ async function main() {
     const url = canonicalUrl(job.url)
     const roleFamily = detectRoleFamily(job.title, job.description)
     const location = normalizeLocation(job.location)
+    const key = dedupeKeyFor({ url: job.url, title: job.title, company: job.company })
 
     const created = await prisma.jobPosting.upsert({
-      where: { dedupeKey: dedupeKeyFor({ url: job.url, title: job.title, company: job.company }) },
+      where: { userId_dedupeKey: { userId: 'owner', dedupeKey: key } },
       create: {
+        userId: 'owner',
         source: sourceFromUrl(job.url),
         externalUrl: url,
-        dedupeKey: dedupeKeyFor({ url: job.url, title: job.title, company: job.company }),
+        dedupeKey: key,
         title: job.title,
         company: job.company,
         location: job.location,
@@ -275,6 +267,7 @@ async function main() {
       await prisma.matchScore.upsert({
         where: { jobId_searchProfileId: { jobId: created.id, searchProfileId: search.id } },
         create: {
+          userId: 'owner',
           jobId: created.id,
           searchProfileId: search.id,
           score: result.score,
@@ -287,7 +280,11 @@ async function main() {
   }
 
   // A small amount of history so the pipeline and insights are not empty.
-  const tracked = await prisma.jobPosting.findMany({ take: 6, orderBy: { postedAt: 'desc' } })
+  const tracked = await prisma.jobPosting.findMany({
+    where: { userId: 'owner' },
+    take: 6,
+    orderBy: { postedAt: 'desc' },
+  })
   const stages = ['APPLIED', 'SCREENING', 'READY', 'PREPARING', 'APPLIED', 'INTERVIEW'] as const
 
   for (const [index, job] of tracked.entries()) {
@@ -295,6 +292,7 @@ async function main() {
     await prisma.application.upsert({
       where: { jobId: job.id },
       create: {
+        userId: 'owner',
         jobId: job.id,
         status,
         appliedAt: status === 'APPLIED' || status === 'SCREENING' || status === 'INTERVIEW' ? new Date(Date.now() - (index + 2) * 86_400_000) : null,
@@ -306,8 +304,9 @@ async function main() {
   }
 
   await prisma.autofillRule.upsert({
-    where: { host: 'boards.greenhouse.io' },
+    where: { userId_host: { userId: 'owner', host: 'boards.greenhouse.io' } },
     create: {
+      userId: 'owner',
       host: 'boards.greenhouse.io',
       verified: true,
       fieldMapJson: JSON.stringify({
@@ -325,17 +324,17 @@ async function main() {
   })
 
   await prisma.setting.upsert({
-    where: { key: 'autofill.dailyCap' },
-    create: { key: 'autofill.dailyCap', value: '20' },
+    where: { userId_key: { userId: 'owner', key: 'autofill.dailyCap' } },
+    create: { userId: 'owner', key: 'autofill.dailyCap', value: '20' },
     update: {},
   })
 
-  await prisma.eventLog.create({ data: { kind: 'seed.completed', detailJson: '{}' } })
+  await prisma.eventLog.create({ data: { userId: 'owner', kind: 'seed.completed', detailJson: '{}' } })
 
   const counts = {
-    jobs: await prisma.jobPosting.count(),
-    applications: await prisma.application.count(),
-    scores: await prisma.matchScore.count(),
+    jobs: await prisma.jobPosting.count({ where: { userId: 'owner' } }),
+    applications: await prisma.application.count({ where: { userId: 'owner' } }),
+    scores: await prisma.matchScore.count({ where: { userId: 'owner' } }),
   }
   console.log('Seeded:', counts)
 }

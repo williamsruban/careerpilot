@@ -1,6 +1,7 @@
 import { ProfileForm } from '@/components/ProfileForm'
 import { Empty, PageHead } from '@/components/ui'
 import { getPrisma } from '@/lib/db'
+import { requirePageUser } from '@/lib/tenancy'
 
 export const dynamic = 'force-dynamic'
 
@@ -11,10 +12,11 @@ const FAMILY_LABEL: Record<string, string> = {
 }
 
 export default async function ProfilePage() {
+  const user = await requirePageUser()
   const db = await getPrisma()
   const [profile, searches] = await Promise.all([
-    db.profile.findUnique({ where: { id: 'owner' } }),
-    db.searchProfile.findMany({ where: { active: true }, orderBy: { createdAt: 'asc' } }),
+    db.profile.findUnique({ where: { userId: user.id } }),
+    db.searchProfile.findMany({ where: { userId: user.id, active: true }, orderBy: { createdAt: 'asc' } }),
   ])
 
   const links = profile ? (JSON.parse(profile.linksJson || '{}') as Record<string, string>) : {}

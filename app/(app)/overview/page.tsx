@@ -3,6 +3,7 @@ import { Funnel } from '@/components/Funnel'
 import { TodayKicker } from '@/components/TodayKicker'
 import { Empty, PageHead, ScoreBadge, StatusChip } from '@/components/ui'
 import { getPrisma } from '@/lib/db'
+import { requirePageUser } from '@/lib/tenancy'
 import { APP_TIME_ZONE, inDays, relativeDays, todayLabel } from '@/lib/format'
 import { bestScore } from '@/lib/match'
 import { FOLLOW_UP_TEXT, RESPONDED_STAGES, type Stage } from '@/lib/reminders'
@@ -10,13 +11,14 @@ import { FOLLOW_UP_TEXT, RESPONDED_STAGES, type Stage } from '@/lib/reminders'
 export const dynamic = 'force-dynamic'
 
 export default async function OverviewPage() {
+  const user = await requirePageUser()
   const db = await getPrisma()
   const now = new Date()
 
   const [applications, openJobs] = await Promise.all([
-    db.application.findMany({ include: { job: true }, orderBy: { nextActionAt: 'asc' } }),
+    db.application.findMany({ where: { userId: user.id }, include: { job: true }, orderBy: { nextActionAt: 'asc' } }),
     db.jobPosting.findMany({
-      where: { application: null },
+      where: { userId: user.id, application: null },
       include: { scores: true },
       orderBy: { capturedAt: 'desc' },
       take: 60,

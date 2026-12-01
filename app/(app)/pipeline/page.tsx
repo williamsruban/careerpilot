@@ -1,6 +1,7 @@
 import { PipelineBoard, type Ticket } from '@/components/PipelineBoard'
 import { Empty, PageHead } from '@/components/ui'
 import { getPrisma } from '@/lib/db'
+import { requirePageUser } from '@/lib/tenancy'
 import { isOverdue } from '@/lib/reminders'
 
 export const dynamic = 'force-dynamic'
@@ -8,10 +9,12 @@ export const dynamic = 'force-dynamic'
 const OPEN_STAGES = ['PREPARING', 'READY', 'APPLIED', 'SCREENING', 'INTERVIEW', 'OFFER'] as const
 
 export default async function PipelinePage() {
+  const user = await requirePageUser()
   const db = await getPrisma()
   const now = new Date()
 
   const applications = await db.application.findMany({
+    where: { userId: user.id },
     include: { job: true },
     orderBy: [{ nextActionAt: 'asc' }, { updatedAt: 'desc' }],
   })

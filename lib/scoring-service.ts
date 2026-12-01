@@ -34,11 +34,11 @@ export interface ScoreSummary {
   similarity: number | null
 }
 
-export async function recomputeScores(db: Db, jobId: string): Promise<ScoreSummary | null> {
+export async function recomputeScores(db: Db, jobId: string, userId: string): Promise<ScoreSummary | null> {
   const [job, profiles, profile] = await Promise.all([
-    db.jobPosting.findUnique({ where: { id: jobId } }),
-    db.searchProfile.findMany({ where: { active: true } }),
-    db.profile.findUnique({ where: { id: 'owner' } }),
+    db.jobPosting.findFirst({ where: { id: jobId, userId } }),
+    db.searchProfile.findMany({ where: { userId, active: true } }),
+    db.profile.findUnique({ where: { userId } }),
   ])
 
   if (!job) return null
@@ -87,6 +87,7 @@ export async function recomputeScores(db: Db, jobId: string): Promise<ScoreSumma
     await db.matchScore.upsert({
       where: { jobId_searchProfileId: { jobId: job.id, searchProfileId: search.id } },
       create: {
+        userId,
         jobId: job.id,
         searchProfileId: search.id,
         score: result.score,
@@ -112,8 +113,8 @@ export async function recomputeScores(db: Db, jobId: string): Promise<ScoreSumma
   }
 }
 
-export async function recomputeAll(db: Db): Promise<number> {
-  const jobs = await db.jobPosting.findMany({ select: { id: true } })
-  for (const job of jobs) await recomputeScores(db, job.id)
+export async function recomputeAll(db: Db, userId: string): Promise<number> {
+  const jobs = await db.jobPosting.findMany({ where: { userId }, select: { id: true } })
+  for (const job of jobs) await recomputeScores(db, job.id, userId)
   return jobs.length
 }

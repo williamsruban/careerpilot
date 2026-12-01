@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { getPrisma } from '@/lib/db'
-import { handle, isAllowedOrigin, json, readJson, requireSession } from '@/lib/http'
+import { handle, isAllowedOrigin, json, readJson } from '@/lib/http'
+import { requireUser } from '@/lib/tenancy'
 
 export const dynamic = 'force-dynamic'
 
@@ -13,7 +14,7 @@ const schema = z.object({
 
 export async function PATCH(request: Request) {
   return handle(async () => {
-    await requireSession()
+    const user = await requireUser()
     if (!isAllowedOrigin(request)) return json({ error: 'Bad origin.' }, { status: 403 })
 
     const parsed = schema.safeParse(await readJson(request))
@@ -22,8 +23,8 @@ export async function PATCH(request: Request) {
 
     const db = await getPrisma()
     await db.setting.upsert({
-      where: { key: parsed.data.key },
-      create: { key: parsed.data.key, value: parsed.data.value },
+      where: { userId_key: { userId: user.id, key: parsed.data.key } },
+      create: { userId: user.id, key: parsed.data.key, value: parsed.data.value },
       update: { value: parsed.data.value },
     })
 

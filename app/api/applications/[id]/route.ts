@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { getPrisma } from '@/lib/db'
-import { HttpError, handle, isAllowedOrigin, json, readJson, requireSession } from '@/lib/http'
+import { HttpError, handle, isAllowedOrigin, json, readJson } from '@/lib/http'
+import { requireUser } from '@/lib/tenancy'
 import { PIPELINE_STAGES, nextActionFor, type Stage } from '@/lib/reminders'
 
 export const dynamic = 'force-dynamic'
@@ -15,7 +16,7 @@ const patchSchema = z.object({
 
 export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
   return handle(async () => {
-    await requireSession()
+    const user = await requireUser()
     if (!isAllowedOrigin(request)) return json({ error: 'Bad origin.' }, { status: 403 })
 
     const { id } = await context.params
@@ -23,11 +24,19 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     if (!parsed.success) return json({ error: 'Nothing recognisable to change.' }, { status: 400 })
 
     const db = await getPrisma()
-    const current = await db.application.findUnique({ where: { id } })
+    const current = await db.application.findFirst({ where: { id, userId: user.id } })
     if (!current) throw new HttpError(404, 'That application is gone.')
 
     const data: Record<string, unknown> = {}
     const input = parsed.data
+
+    if (input.resumeVariantId !== undefined && input.resumeVariantId !== null) {
+      const variant = await db.resumeVariant.findFirst({
+        where: { id: input.resumeVariantId, userId: user.id },
+        select: { id: true },
+      })
+      if (!variant) return json({ error: 'No such resume.' }, { status: 404 })
+    }
 
     if (input.status) {
       data.status = input.status
@@ -46,6 +55,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
 
     await db.eventLog.create({
       data: {
+        userId: user.id,
         kind: 'application.updated',
         detailJson: JSON.stringify({ applicationId: id, status: application.status }),
       },

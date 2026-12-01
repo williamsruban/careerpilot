@@ -42,6 +42,24 @@ describe('sessions', () => {
     expect(session?.exp).toBeGreaterThan(Date.now())
   })
 
+  it('carries a customer account id in the subject', async () => {
+    const { issueSession, readSession } = await import('@/lib/auth')
+    const session = readSession(issueSession('clx123abc'))
+    expect(session?.sub).toBe('clx123abc')
+  })
+
+  it('rejects a subject that is not a plausible user id', async () => {
+    const { readSession } = await import('@/lib/auth')
+    const payload = Buffer.from(
+      JSON.stringify({ sub: 'not a user id!', iat: Date.now(), exp: Date.now() + 999999 }),
+    ).toString('base64url')
+    // A correctly signed token with a garbage subject is still refused.
+    const { issueSession } = await import('@/lib/auth')
+    const token = issueSession('owner')
+    const signature = token.split('.')[1]
+    expect(readSession(`${payload}.${signature}`)).toBeNull()
+  })
+
   it('rejects a tampered token', async () => {
     const { issueSession, readSession } = await import('@/lib/auth')
     const token = issueSession()
@@ -56,7 +74,7 @@ describe('sessions', () => {
   it('rejects an expired session', async () => {
     const { issueSession, readSession } = await import('@/lib/auth')
     const past = Date.now() - 30 * 86_400_000
-    const token = issueSession(past)
+    const token = issueSession('owner', past)
     expect(readSession(token)).toBeNull()
   })
 

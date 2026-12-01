@@ -1,13 +1,15 @@
 import { VaultForm } from '@/components/VaultForm'
 import { PageHead } from '@/components/ui'
 import { getPrisma } from '@/lib/db'
+import { requirePageUser } from '@/lib/tenancy'
 import { VAULT_FIELDS } from '@/lib/vault'
 
 export const dynamic = 'force-dynamic'
 
 export default async function VaultPage() {
+  const user = await requirePageUser()
   const db = await getPrisma()
-  const profile = await db.profile.findUnique({ where: { id: 'owner' } })
+  const profile = await db.profile.findUnique({ where: { userId: user.id } })
   const answers = profile ? (JSON.parse(profile.answersJson || '{}') as Record<string, string>) : {}
 
   const filled = VAULT_FIELDS.filter((field) => (answers[field.key] ?? '').trim().length > 0).length

@@ -1,6 +1,7 @@
 import { SettingsActions } from '@/components/SettingsActions'
 import { PageHead } from '@/components/ui'
 import { getPrisma } from '@/lib/db'
+import { requirePageUser } from '@/lib/tenancy'
 import { embeddingStatus } from '@/lib/embeddings'
 import { getEnv } from '@/lib/env'
 import pkg from '@/package.json'
@@ -8,15 +9,16 @@ import pkg from '@/package.json'
 export const dynamic = 'force-dynamic'
 
 export default async function SettingsPage() {
+  const user = await requirePageUser()
   const db = await getPrisma()
   const env = getEnv()
   const embeddings = embeddingStatus()
 
   const [jobs, applications, scores, events] = await Promise.all([
-    db.jobPosting.count(),
-    db.application.count(),
-    db.matchScore.count(),
-    db.eventLog.count(),
+    db.jobPosting.count({ where: { userId: user.id } }),
+    db.application.count({ where: { userId: user.id } }),
+    db.matchScore.count({ where: { userId: user.id } }),
+    db.eventLog.count({ where: { userId: user.id } }),
   ])
 
   return (

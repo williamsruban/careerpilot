@@ -4,6 +4,7 @@ import { LinkedInSearches } from '@/components/LinkedInSearches'
 import { RescoreButton } from '@/components/RescoreButton'
 import { Empty, PageHead, RoleChip, ScoreBadge, StatusChip } from '@/components/ui'
 import { getPrisma } from '@/lib/db'
+import { requirePageUser } from '@/lib/tenancy'
 import { relativeDays } from '@/lib/format'
 import { bestScore } from '@/lib/match'
 import { normalizeLocation } from '@/lib/normalize'
@@ -14,9 +15,11 @@ type Params = { role?: string; city?: string; min?: string; q?: string; status?:
 
 export default async function JobsPage({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams
+  const user = await requirePageUser()
   const db = await getPrisma()
 
   const jobs = await db.jobPosting.findMany({
+    where: { userId: user.id },
     include: { scores: true, application: true },
     orderBy: { capturedAt: 'desc' },
   })

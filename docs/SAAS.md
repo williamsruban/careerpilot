@@ -203,26 +203,115 @@ just the new folder. Do not run it blindly against production.
 `npx vitest run tests/unit/billing-plans.test.ts` — 12 passed.
 Full suite and build are run at the end of the phase (see chat report).
 
-## 10. Remaining phases
+## 10. Phase 2 — implemented
+
+### Tenancy model
+
+- Every data table now has `userId` with a foreign key to `User`:
+  `Profile`, `SearchProfile`, `ResumeVariant`, `JobPosting`, `MatchScore`,
+  `Application`, `AutofillRule`, `EventLog`, `Setting`.
+- `Profile` is one row per user (`userId @unique`); its `id` is no longer the
+  literal `"owner"`.
+- Global uniques became per-user: `JobPosting(userId, dedupeKey)`,
+  `AutofillRule(userId, host)`, `Setting(userId, key)`.
+  `Application.jobId` stays unique because a job row belongs to exactly one
+  user; two users capturing the same URL produce two separate job rows.
+- Existing rows were backfilled to `userId = "owner"` by
+  `20261201011000_tenancy_users`. The migration also inserts the owner `User`
+  row if the database has none, so it is safe to apply before the billing
+  bootstrap.
+- `@default("owner")` on `userId` exists only so SQLite can add a required
+  column to populated tables. Application code passes `userId` explicitly.
+
+### Auth
+
+- `Session.sub` is now a user id (`owner` or a cuid). The signature check is
+  unchanged; the subject must match `[A-Za-z0-9_-]{1,64}`.
+- `lib/tenancy.ts`: `currentUser`, `requireUser`, `requireAdmin`,
+  `requirePageUser`. APIs return 401/403; pages redirect to `/login`.
+- `POST /api/auth/register` (email, password ≥ 10, optional name) creates the
+  user, a profile and the three default searches in one transaction.
+  Rate-limited to 5 sign-ups/hour/IP.
+- `POST /api/auth/login` accepts either `{ passphrase }` (owner) or
+  `{ email, password }` (customer). Unknown accounts still pay an argon2
+  comparison so timing does not reveal registration.
+- `/register` page and a mode switch on `/login`; the passphrase door is
+  unchanged.
+
+### Usage enforcement
+
+- `lib/billing/usage.ts` resolves the active plan (an `ACTIVE` subscription
+  whose period has not ended, otherwise Free) and meters:
+  - `jobs` — daily, 10 Free / 100 Pro.
+  - `resume_match` — daily, 10 Free / 100 Pro.
+- `reserve()` is a single conditional upsert:
+  `INSERT … ON CONFLICT DO UPDATE … WHERE usageCount < limit`. Concurrent
+  requests can never exceed the limit on SQLite or libSQL.
+- `release()` refunds a reservation; `withUsage()` runs the operation and
+  refunds automatically on failure. Nothing is charged for a rejected capture
+  or a failed rescore.
+- Over-limit responses are `402` with
+  `{ code: "UPGRADE_REQUIRED", feature, plan, used, limit, window, period }`.
+- Resume tailoring, interview prep and job alerts are **not** metered and not
+  part of the paid promise yet (decision: roadmap, excluded from Pro).
+
+### Enforced routes
+
+- `POST /api/jobs` — daily capture limit, including extension saves. Duplicate
+  links do not consume quota.
+- `POST /api/match` — daily match analyses; the job must be owned by the
+  caller.
+- Every query in pages and API routes now filters by the session user. Export
+  and wipe only touch that user's rows; wipe does not delete the account.
+
+### Verification
+
+- `npx prisma migrate deploy` — applied locally, three migrations recorded.
+- `npx tsc --noEmit` — clean.
+- `npx next build` — compiled.
+- `npx vitest run` — **121 passed / 12 files** (10 usage tests, 2 new session
+  tests).
+- Live smoke test against `next dev`:
+  owner passphrase login, registration, customer email login, exactly 10
+  captures then `402 UPGRADE_REQUIRED` on the 11th, owner could not see the
+  customer's applications or jobs, and deleting the test user cascaded all of
+  its rows away.
+
+## 11. Remaining phases
 
 | Phase | Scope | Gate |
 | --- | --- | --- |
-| 2 | Accounts + data isolation + usage service + route enforcement | **Approval of multi-tenant path** |
 | 3 | Razorpay Test Mode: plans, checkout, verify, webhook, lifecycle | Test keys from Razorpay dashboard |
-| 4 | Pricing page, billing page, dashboard cards and nav | Phase 2/3 |
+| 4 | Pricing page, billing page, dashboard cards and nav | Phase 2 done; Phase 3 for live checkout |
 | 5 | Usage indicators in the existing dashboard | Phase 4 |
 | 6 | Admin dashboard, metrics, date filters | Phase 3; role check server-side |
-| 7 | Extension compatibility and 402/403 handling | Phase 2 |
+| 7 | Extension compatibility and 402/403 handling | Phase 2 done |
 | 8 | Regression, security, build, load sanity | All |
-| 9 | Vercel/Turso deployment docs, webhook URL, go-live checklist | All |
+| 9 | Ledger-based Turso runner, deployment docs, webhook URL, go-live | All |
 
-## 11. Open decisions
+## 12. Decisions and open items
 
-1. **Tenancy:** additive accounts (recommended) or single-tenant billing?
-2. **Unbuilt features:** build minimal tailoring/interview-prep/alerts, or mark
-   them as roadmap and exclude them from the paid promise until real?
-3. **"AI" wording:** the current letter engine is deterministic. Call it
-   "cover-letter tailoring" until a configured AI provider exists.
+1. **Tenancy:** additive multi-tenant accounts (chosen). The passphrase remains
+   the owner/admin door; customers register with email and password.
+2. **Unbuilt features:** resume tailoring, interview prep and job alerts are
+   roadmap and deliberately excluded from the current paid promise. Pro sells
+   the two enforced meters plus the existing product.
+3. **"AI" wording:** the letter engine is deterministic. Keep calling it a
+   cover letter, not AI tailoring, until a provider exists.
+4. **Email verification / password reset:** not built. `User.emailVerifiedAt`
+   exists for a later phase; registration currently trusts the address.
+5. **Enumeration:** registration returns 409 for an existing email. Acceptable
+   for now; a generic response is the alternative.
+
+### Production is still unmigrated
+
+The local database has `saas_billing` and `tenancy_users`; production Turso has
+neither. Apply them in this order **after** replacing `scripts/apply-schema.mjs`
+with the ledger runner:
+
+1. `20261130193208_saas_billing`
+2. `20261201011000_tenancy_users` (inserts the owner row itself)
+3. `npm run db:billing:seed`
 
 No live Razorpay call, no production migration and no destructive operation has
-been performed.
+been performed on customer data.

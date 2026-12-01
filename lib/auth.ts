@@ -7,10 +7,13 @@ export const SESSION_COOKIE = 'cp_session'
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000
 
 export interface Session {
-  sub: 'owner'
+  sub: string
   iat: number
   exp: number
 }
+
+/** Session subjects are user ids (cuid for new accounts, "owner" for the original). */
+const SESSION_SUBJECT = /^[A-Za-z0-9_-]{1,64}$/
 
 const ARGON = { t: 3, m: 65536, p: 1, dkLen: 32 } as const
 
@@ -33,7 +36,14 @@ export function hashPassphrase(passphrase: string): string {
 }
 
 export function verifyPassphrase(passphrase: string): boolean {
-  const stored = getEnv().APP_PASSPHRASE_HASH
+  return verifyPasswordHash(getEnv().APP_PASSPHRASE_HASH, passphrase)
+}
+
+/**
+ * Verifies any stored argon2id hash. Used for the owner passphrase and for
+ * customer passwords; the stored format is identical.
+ */
+export function verifyPasswordHash(stored: string, password: string): boolean {
   const parts = stored.split(':')
   // argon2id, v=19, params, salt, hash
   if (parts.length !== 5 || parts[0] !== 'argon2id') return false
@@ -48,7 +58,7 @@ export function verifyPassphrase(passphrase: string): boolean {
   const salt = Buffer.from(parts[3], 'base64url')
   const expected = Buffer.from(parts[4], 'base64url')
   const actual = Buffer.from(
-    argon2id(passphrase, salt, { t: params.t, m: params.m, p: params.p, dkLen: expected.length }),
+    argon2id(password, salt, { t: params.t, m: params.m, p: params.p, dkLen: expected.length }),
   )
   return actual.length === expected.length && timingSafeEqual(actual, expected)
 }
@@ -57,8 +67,8 @@ function sign(payload: string, secret: string): string {
   return createHmac('sha256', secret).update(payload).digest('base64url')
 }
 
-export function issueSession(now = Date.now()): string {
-  const session: Session = { sub: 'owner', iat: now, exp: now + SESSION_TTL_MS }
+export function issueSession(sub = 'owner', now = Date.now()): string {
+  const session: Session = { sub, iat: now, exp: now + SESSION_TTL_MS }
   const payload = Buffer.from(JSON.stringify(session)).toString('base64url')
   return `${payload}.${sign(payload, getEnv().SESSION_SECRET)}`
 }
@@ -75,7 +85,8 @@ export function readSession(token: string | undefined | null, now = Date.now()):
 
   try {
     const session = JSON.parse(Buffer.from(payload, 'base64url').toString()) as Session
-    if (session.sub !== 'owner' || typeof session.exp !== 'number') return null
+    if (typeof session.sub !== 'string' || !SESSION_SUBJECT.test(session.sub)) return null
+    if (typeof session.exp !== 'number') return null
     if (session.exp <= now) return null
     return session
   } catch {

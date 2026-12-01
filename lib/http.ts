@@ -10,6 +10,8 @@ export class HttpError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** Extra JSON fields, e.g. the 402 upgrade payload. */
+    readonly extra?: Record<string, unknown>,
   ) {
     super(message)
   }
@@ -79,7 +81,9 @@ export async function handle(fn: () => Promise<Response>): Promise<Response> {
   try {
     return await fn()
   } catch (error) {
-    if (error instanceof HttpError) return json({ error: error.message }, { status: error.status })
+    if (error instanceof HttpError) {
+      return json({ error: error.message, ...(error.extra ?? {}) }, { status: error.status })
+    }
     console.error('[careerpilot]', error)
     return json({ error: 'Something went wrong on our side.' }, { status: 500 })
   }

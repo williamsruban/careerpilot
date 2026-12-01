@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation'
 import { JobActions } from '@/components/JobActions'
 import { RoleChip, ScoreBadge, StatusChip } from '@/components/ui'
 import { getPrisma } from '@/lib/db'
+import { requirePageUser } from '@/lib/tenancy'
 import { relativeDays, shortDate } from '@/lib/format'
 import { bestScore, scoreJob } from '@/lib/match'
 import { type RoleFamily } from '@/lib/normalize'
@@ -11,10 +12,11 @@ export const dynamic = 'force-dynamic'
 
 export default async function JobDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
+  const user = await requirePageUser()
   const db = await getPrisma()
 
-  const job = await db.jobPosting.findUnique({
-    where: { id },
+  const job = await db.jobPosting.findFirst({
+    where: { id, userId: user.id },
     include: { scores: { include: { searchProfile: true } }, application: true },
   })
 
