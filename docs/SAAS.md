@@ -279,39 +279,80 @@ Full suite and build are run at the end of the phase (see chat report).
 
 ## 11. Remaining phases
 
-| Phase | Scope | Gate |
+Phase 0 decisions changed the order. The agreed sequence is:
+
+| Step | Scope | Gate |
 | --- | --- | --- |
-| 3 | Razorpay Test Mode: plans, checkout, verify, webhook, lifecycle | Test keys from Razorpay dashboard |
-| 4 | Pricing page, billing page, dashboard cards and nav | Phase 2 done; Phase 3 for live checkout |
-| 5 | Usage indicators in the existing dashboard | Phase 4 |
-| 6 | Admin dashboard, metrics, date filters | Phase 3; role check server-side |
-| 7 | Extension compatibility and 402/403 handling | Phase 2 done |
-| 8 | Regression, security, build, load sanity | All |
-| 9 | Ledger-based Turso runner, deployment docs, webhook URL, go-live | All |
+| M1 | Ledger-based Turso runner (**done in this change**) | Reviewed |
+| M2 | Auth completion: Resend, verification, reset, status, session version | M1 |
+| M3 | Missing paid features: resume upload/parsing, tailoring, interview prep, alerts | M2 |
+| M4 | Admin (owner-only admin), audit log, user management | M3 |
+| M5 | Razorpay Test Mode and billing pages | M3/M4 |
+| M6 | Per-device extension tokens and 402/403 handling | M2 |
+| M7 | Security/IDOR tests, regression, build | All |
+| M8 | Production migration, Vercel env, webhook URL, go-live | All |
 
 ## 12. Decisions and open items
 
 1. **Tenancy:** additive multi-tenant accounts (chosen). The passphrase remains
    the owner/admin door; customers register with email and password.
-2. **Unbuilt features:** resume tailoring, interview prep and job alerts are
-   roadmap and deliberately excluded from the current paid promise. Pro sells
-   the two enforced meters plus the existing product.
+2. **Unbuilt features:** the user chose to **build them before billing**:
+   resume upload/parsing, tailoring, interview prep and job alerts. They are not
+   sold until they exist. Pro currently enforces only the two meters that are
+   already implemented.
 3. **"AI" wording:** the letter engine is deterministic. Keep calling it a
    cover letter, not AI tailoring, until a provider exists.
-4. **Email verification / password reset:** not built. `User.emailVerifiedAt`
-   exists for a later phase; registration currently trusts the address.
-5. **Enumeration:** registration returns 409 for an existing email. Acceptable
+4. **Email:** Resend is the chosen transport for verification and reset. Locally
+   the adapter may fall back to a console link when `RESEND_API_KEY` is absent.
+5. **Account status:** `User.status` will be `ACTIVE` / `SUSPENDED` /
+   `DEACTIVATED`, enforced in the session guard.
+6. **Admin:** the passphrase owner is the only admin. There is no email-based
+   admin creation path.
+7. **Extension:** per-device revocable tokens, not the shared dashboard cookie.
+8. **Enumeration:** registration returns 409 for an existing email. Acceptable
    for now; a generic response is the alternative.
 
-### Production is still unmigrated
+## 13. Remote migration ledger — implemented
 
-The local database has `saas_billing` and `tenancy_users`; production Turso has
-neither. Apply them in this order **after** replacing `scripts/apply-schema.mjs`
-with the ledger runner:
+`scripts/migrate-remote.mjs` replaces `scripts/apply-schema.mjs`.
 
-1. `20261130193208_saas_billing`
-2. `20261201011000_tenancy_users` (inserts the owner row itself)
-3. `npm run db:billing:seed`
+- Ledger table `_schema_migrations` (`name`, `checksum`, `applied_at`,
+  `execution_ms`, `baseline`).
+- Applies only pending folders, in timestamp order, and records each one after
+  its SQL succeeds.
+- SHA-256 checksums (CRLF-normalised) are verified on every run; drift stops the
+  runner.
+- `--baseline[=NAME]` adopts a database created by the old script. Before
+  writing anything it checks the expected tables/columns exist, so a wrong
+  baseline fails safely.
+- Refuses to touch a populated CareerPilot database that has no ledger unless a
+  baseline is supplied.
+- `--status`, `--dry-run`, `--help`; `--allow-file` exists for tests only.
+- `scripts/apply-schema.mjs` is a retired stub that exits with a pointer to the
+  new runner.
+
+Tests: `tests/unit/migrate-remote.test.ts` — 7 tests covering fresh apply,
+idempotent re-run, dry-run, correct baseline adoption, refusal to baseline a
+fresh database, refusal to replay a populated database, checksum drift and the
+file-URL guard.
+
+### Production migration procedure
+
+The live database has `20261130151332_init` but not the billing or tenancy
+migrations. Adopt it once, then apply the rest:
+
+```bash
+DATABASE_URL="libsql://careerpilot-<org>.turso.io" \
+TURSO_AUTH_TOKEN="<token>" \
+npm run db:migrate:remote -- --baseline=20261130151332_init
+```
+
+Then:
+
+```bash
+npm run db:billing:seed
+```
 
 No live Razorpay call, no production migration and no destructive operation has
-been performed on customer data.
+been performed on customer data. The commands above have been tested against
+temporary file databases, not against Turso.

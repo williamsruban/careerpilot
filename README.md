@@ -88,8 +88,9 @@ empty, skip `db:seed`.
 - Limits are enforced server-side by `lib/billing/usage.ts` with an atomic
   conditional upsert. A failed operation refunds its reservation. Exceeding a
   limit returns `402` with `code: "UPGRADE_REQUIRED"`.
-- Resume tailoring, interview prep and job alerts are **not** metered or sold
-  yet; they are roadmap items, not part of the current paid promise.
+- Resume tailoring, interview prep and job alerts are **not sold yet**. The
+  agreed next step is to build them before billing; until they exist they are
+  not part of the paid promise.
 
 Billing uses Razorpay in Test Mode only. See [docs/SAAS.md](docs/SAAS.md) for
 the phase log, the migration ordering on Turso, and the go-live checklist.
@@ -165,7 +166,7 @@ automation, enter it by hand.
 
 ```bash
 npm run typecheck     # TypeScript, strict
-npm test              # 121 unit tests (vitest)
+npm test              # 128 unit tests (vitest)
 npm run test:e2e      # Playwright against a local fake ATS form
 npm run verify        # all three
 ```

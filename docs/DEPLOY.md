@@ -164,31 +164,50 @@ There is no native Windows CLI; it runs under WSL only.
 
 ### 2. Apply the schema
 
-`npm run db:schema:remote` applies every migration in order over the libSQL HTTP
-API, using dependencies that are already installed. No Turso CLI, no WSL:
+Use the ledger runner. It records each migration in `_schema_migrations`, checks
+a SHA-256 checksum on later runs, and refuses to replay DDL over live data:
 
 ```bash
 # macOS / Linux
 DATABASE_URL="libsql://careerpilot-<org>.turso.io" \
 TURSO_AUTH_TOKEN="<token>" \
-npm run db:schema:remote
+npm run db:migrate:remote
 ```
 
 ```powershell
 # Windows PowerShell
 $env:DATABASE_URL = "libsql://careerpilot-<org>.turso.io"
 $env:TURSO_AUTH_TOKEN = "<token>"
-npm run db:schema:remote
+npm run db:migrate:remote
 ```
 
-It prints the tables it can see. Equivalently, paste the contents of
-`prisma/migrations/20261130151332_init/migration.sql` into the Turso console's
-SQL editor and run it once.
+The live database was created by the old no-ledger script, so adopt it once.
+`20261130151332_init` is already applied there; baseline it and let the runner
+apply the billing and tenancy migrations:
 
-The script does not write Prisma's `_prisma_migrations` ledger. That is fine
-here: `prisma migrate deploy` cannot reach Turso in this project (no driver
-adapter in `prisma.config.ts`), so each future migration is applied by running
-the same script again.
+```bash
+npm run db:migrate:remote -- --baseline=20261130151332_init
+```
+
+Baselining only marks a migration as applied. The runner verifies the expected
+tables and columns exist before writing the ledger row, so a wrong baseline
+fails before anything changes. Use it only on an existing database.
+
+Useful commands:
+
+```bash
+npm run db:migrate:remote -- --status      # applied / pending / checksum drift
+npm run db:migrate:remote -- --dry-run     # print the plan, change nothing
+npm run db:migrate:remote -- --help
+```
+
+The runner still uses the libSQL HTTP API and dependencies already installed:
+no Turso CLI and no WSL. The Prisma CLI cannot reach Turso here because
+`prisma.config.ts` has no driver adapter, so `prisma migrate deploy` remains the
+local SQLite path (`npm run db:deploy`).
+
+`scripts/apply-schema.mjs` is retired; it now exits with a pointer to the
+runner so an old copy/pasted command cannot replay migrations.
 
 To load the sample rows instead of starting empty, the seed honours the same
 override:
