@@ -78,9 +78,16 @@ empty, skip `db:seed`.
 ## Accounts, plans and limits
 
 - **Owner door:** the passphrase, mapped to `User(id="owner", role=ADMIN)`.
-- **Customer door:** `POST /api/auth/register` (or `/register`), email +
-  password, argon2id, rate-limited. Every job, score, application and setting
-  is scoped by `userId`.
+- **Customer door:** `POST /api/auth/register` (or `/register`), full name +
+  email + password, argon2id, rate-limited. Every job, score, application and
+  setting is scoped by `userId`.
+- **Account safety:** single-use password reset and email verification links
+  (hashed at rest), `User.status` (`ACTIVE`/`SUSPENDED`/`DEACTIVATED`), and
+  `sessionVersion` so a reset or "sign out everywhere" invalidates old tokens.
+  "Remember me" keeps the cookie for 30 days instead of 7.
+- **Email:** Resend. Set `RESEND_API_KEY`, `MAIL_FROM` and `APP_URL`. Without a
+  key in development, links print to the server console. Set
+  `REQUIRE_EMAIL_VERIFICATION=true` once a sender is verified.
 - **Free:** 10 job captures/day, 10 match analyses/day.
 - **Pro:** 100 job captures/day, 100 match analyses/day. ₹199/month or
   ₹1,999/year; prices come from `lib/billing/plans.ts` and can be overridden
@@ -166,7 +173,7 @@ automation, enter it by hand.
 
 ```bash
 npm run typecheck     # TypeScript, strict
-npm test              # 128 unit tests (vitest)
+npm test              # 150 unit tests (vitest)
 npm run test:e2e      # Playwright against a local fake ATS form
 npm run verify        # all three
 ```

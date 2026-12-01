@@ -32,8 +32,12 @@ const SCHEMA = [
     "email" TEXT,
     "name" TEXT NOT NULL DEFAULT '',
     "role" TEXT NOT NULL DEFAULT 'USER',
+    "status" TEXT NOT NULL DEFAULT 'ACTIVE',
     "passwordHash" TEXT,
     "emailVerifiedAt" DATETIME,
+    "sessionVersion" INTEGER NOT NULL DEFAULT 0,
+    "termsAcceptedAt" DATETIME,
+    "lastLoginAt" DATETIME,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL
   )`,

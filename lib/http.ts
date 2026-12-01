@@ -6,6 +6,15 @@ export async function currentSession(): Promise<Session | null> {
   return readSession(jar.get(SESSION_COOKIE)?.value)
 }
 
+/** Best-effort client address for rate limiting. Vercel sets x-forwarded-for. */
+export function clientIp(request: Request): string {
+  return (
+    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+    request.headers.get('x-real-ip') ||
+    'local'
+  )
+}
+
 export class HttpError extends Error {
   constructor(
     readonly status: number,

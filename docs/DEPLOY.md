@@ -248,6 +248,10 @@ Set the environment variables in **Project → Settings → Environment Variable
 | `DB_DRIVER` | `libsql` |
 | `APP_PASSPHRASE_HASH` | the argon2id hash you generated |
 | `SESSION_SECRET` | 32+ random characters |
+| `APP_URL` | `https://your-deployment.vercel.app` (used in email links) |
+| `RESEND_API_KEY` | Resend API key; omit locally to print links to the console |
+| `MAIL_FROM` | a verified sender, e.g. `CareerPilot <hello@yourdomain>` |
+| `REQUIRE_EMAIL_VERIFICATION` | `false`, or `true` once the sender is verified |
 | `EMBEDDINGS` | `off` (the model is too large for a cold start) |
 
 `package.json` already defines `vercel-build` (`prisma generate && next build`),

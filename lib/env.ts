@@ -10,6 +10,21 @@ const schema = z.object({
   EMBEDDINGS: z.enum(['auto', 'on', 'off']).default('auto'),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
 
+  // Password reset and email verification links. Set APP_URL in production so
+  // links never depend on the request's Host header.
+  APP_URL: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().trim().url().optional(),
+  ),
+  /// Resend (https://resend.com) API key. Server-only.
+  RESEND_API_KEY: z.string().trim().optional(),
+  /// Verified sender, e.g. "CareerPilot <hello@yourdomain.com>".
+  MAIL_FROM: z.string().trim().optional(),
+  /// When "true", registration sends a verification link and unverified
+  /// accounts cannot sign in. Default false so a deployment without a mail
+  /// provider still accepts sign-ups.
+  REQUIRE_EMAIL_VERIFICATION: z.enum(['true', 'false']).default('false'),
+
   // Billing. All server-only; none of these may reach the browser.
   RAZORPAY_KEY_ID: z.string().trim().optional(),
   RAZORPAY_KEY_SECRET: z.string().trim().optional(),

@@ -193,10 +193,8 @@ Remote Turso (after the code is deployed; additive and safe):
 DATABASE_URL="libsql://..." TURSO_AUTH_TOKEN="..." DB_DRIVER=libsql npm run db:billing:seed
 ```
 
-The existing `scripts/apply-schema.mjs` replays every migration, which would
-fail now that the first one is already applied. Before the remote billing
-migration is needed, replace it with a ledger-based runner (Phase 9) or apply
-just the new folder. Do not run it blindly against production.
+The remote ledger runner described in section 13 now handles this. Do not run the
+retired `scripts/apply-schema.mjs`; it exits with a pointer to the runner.
 
 ### Tests
 
@@ -283,8 +281,8 @@ Phase 0 decisions changed the order. The agreed sequence is:
 
 | Step | Scope | Gate |
 | --- | --- | --- |
-| M1 | Ledger-based Turso runner (**done in this change**) | Reviewed |
-| M2 | Auth completion: Resend, verification, reset, status, session version | M1 |
+| M1 | Ledger-based Turso runner (**done**) | Reviewed |
+| M2 | Auth completion: Resend, verification, reset, status, session version (**done**) | M1 |
 | M3 | Missing paid features: resume upload/parsing, tailoring, interview prep, alerts | M2 |
 | M4 | Admin (owner-only admin), audit log, user management | M3 |
 | M5 | Razorpay Test Mode and billing pages | M3/M4 |
@@ -356,3 +354,75 @@ npm run db:billing:seed
 No live Razorpay call, no production migration and no destructive operation has
 been performed on customer data. The commands above have been tested against
 temporary file databases, not against Turso.
+
+## 14. Phase M2 — auth hardening
+
+### Schema (`20261201030000_auth_hardening`)
+
+- `User.status` (`ACTIVE` / `SUSPENDED` / `DEACTIVATED`, default `ACTIVE`).
+- `User.sessionVersion` (default 0). A session token carries the value it was
+  issued with; bumping the row invalidates every older token.
+- `User.termsAcceptedAt`, `User.lastLoginAt`.
+- `PasswordResetToken`, `EmailVerificationToken`: SHA-256 token hash, expiry,
+  `usedAt`. Single use. Issuing a new token deletes the older unused ones.
+- `RateLimitBucket`: durable counters for login, registration, reset, resend.
+
+### Auth services
+
+- `lib/auth.ts`: `issueSession(sub, { version, ttlMs })`, `sessionMatchesUser`,
+  `sessionCookieOptions(ttlMs)`. Legacy tokens without `v` are read as version
+  0. Test runs use cheap argon2 parameters; production keeps
+  `m=65536,t=3,p=1`. Stored hashes carry their own parameters.
+- `lib/auth-accounts.ts`: `registerAccount` (always `USER`), password login with
+  a dummy-hash comparison for unknown emails, reset with `sessionVersion` bump,
+  email verification.
+- `lib/auth-tokens.ts`: issue/consume reset and verification tokens.
+- `lib/auth-schemas.ts`: Zod rules for every request.
+- `lib/mail.ts`: Resend over HTTP, console fallback in development, error in
+  production when `RESEND_API_KEY` is missing. `APP_URL` builds links.
+- `lib/rate-limit-store.ts`: atomic conditional upsert, window reset in SQL.
+
+### Routes and pages
+
+- `POST /api/auth/register` requires full name, email, 10+ character password,
+  matching confirmation and accepted terms. Duplicate email → 409. Role is
+  always `USER`.
+- `POST /api/auth/login` takes `{ passphrase }` or `{ email, password }` plus
+  `rememberMe` (30 days vs 7). Suspended accounts → 403; unverified addresses
+  are refused only when `REQUIRE_EMAIL_VERIFICATION=true`.
+- `POST /api/auth/logout` clears the cookie; `{ all: true }` also bumps
+  `sessionVersion`.
+- `POST /api/auth/forgot-password` always answers `{ ok: true }`.
+- `POST /api/auth/reset-password` consumes a single-use token.
+- `POST /api/auth/resend-verification` and `GET /api/auth/verify-email`.
+- Pages: `/register`, `/login` (remember me, forgot link, status notices),
+  `/forgot-password`, `/reset-password`, `/verify-email`, `/terms`.
+
+### Configuration
+
+```
+APP_URL=https://your-production-origin
+RESEND_API_KEY=re_...
+MAIL_FROM="CareerPilot <hello@yourdomain>"
+REQUIRE_EMAIL_VERIFICATION=false   # true once a sender is verified in Resend
+```
+
+Without `RESEND_API_KEY` in development the link is printed to the server
+console as `[mail:dev] ...`; production refuses to fake a send.
+
+### Tests
+
+`tests/unit/auth-accounts.test.ts` — 22 tests: USER role enforcement, duplicate
+email, name/terms persisted, suspended login, unknown email, reset single-use
+and replay, expiry, session revocation, verification tokens, durable rate
+limits, session version/ttl/tampering. `tests/unit/auth.test.ts` and the usage
+tests were updated for the new columns and session signature.
+
+Full suite: **150 passed / 14 files**. `tsc` clean, `next build` compiled.
+
+### Pending after M2
+
+- Confirm `RESEND_API_KEY` and a verified sender before turning on
+  `REQUIRE_EMAIL_VERIFICATION`.
+- The owner account has no email; it signs in with the passphrase only.
+- Audit logging for admin actions is M4.

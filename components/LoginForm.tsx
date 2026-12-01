@@ -2,20 +2,31 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 type Mode = 'passphrase' | 'email'
 
-export function LoginForm() {
+export interface LoginFormProps {
+  /** Server-rendered notice from a query string, e.g. after verifying an email. */
+  initialNotice?: string
+}
+
+export function LoginForm({ initialNotice = '' }: LoginFormProps) {
   const router = useRouter()
   const [mode, setMode] = useState<Mode>('passphrase')
   const [passphrase, setPassphrase] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [rememberMe, setRememberMe] = useState(false)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState(initialNotice)
   const [busy, setBusy] = useState(false)
 
-  const canSubmit = mode === 'passphrase' ? passphrase.length > 0 : email.trim().length > 0 && password.length > 0
+  // Keep the server notice when the query string changes (full reload only).
+  useEffect(() => setNotice(initialNotice), [initialNotice])
+
+  const canSubmit =
+    mode === 'passphrase' ? passphrase.length > 0 : email.trim().length > 0 && password.length > 0
 
   async function submit(event: React.FormEvent) {
     event.preventDefault()
@@ -26,7 +37,9 @@ export function LoginForm() {
       const response = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(mode === 'passphrase' ? { passphrase } : { email, password }),
+        body: JSON.stringify(
+          mode === 'passphrase' ? { passphrase, rememberMe } : { email, password, rememberMe },
+        ),
       })
 
       if (!response.ok) {
@@ -71,6 +84,12 @@ export function LoginForm() {
         </button>
       </div>
 
+      {notice ? (
+        <p className="notice" role="status" style={{ marginBottom: '0.9rem' }}>
+          {notice}
+        </p>
+      ) : null}
+
       {mode === 'passphrase' ? (
         <div className="field" style={{ marginBottom: '0.9rem' }}>
           <label htmlFor="passphrase">Passphrase</label>
@@ -112,9 +131,21 @@ export function LoginForm() {
               onChange={(event) => setPassword(event.target.value)}
               required
             />
+            <span className="help">
+              <Link href="/forgot-password">Forgot your password?</Link>
+            </span>
           </div>
         </>
       )}
+
+      <label className="check" style={{ marginBottom: '0.9rem' }}>
+        <input
+          type="checkbox"
+          checked={rememberMe}
+          onChange={(event) => setRememberMe(event.target.checked)}
+        />
+        <span>Keep me signed in for 30 days on this device.</span>
+      </label>
 
       {error ? (
         <p className="error" role="alert">

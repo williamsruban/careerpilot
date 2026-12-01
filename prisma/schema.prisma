@@ -42,6 +42,12 @@ enum UserRole {
   ADMIN
 }
 
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DEACTIVATED
+}
+
 enum BillingInterval {
   MONTH
   YEAR
@@ -251,10 +257,17 @@ model User {
   email     String?  @unique
   name      String   @default("")
   role      UserRole @default(USER)
+  /// Suspended and deactivated accounts keep their rows but cannot sign in.
+  status    UserStatus @default(ACTIVE)
   /// Argon2id hash for customers who registered with email + password.
   /// Null for the passphrase-only owner.
   passwordHash    String?
   emailVerifiedAt DateTime?
+  /// Incremented to revoke every issued session (password reset, sign out
+  /// everywhere). The session token carries the value it was issued with.
+  sessionVersion  Int      @default(0)
+  termsAcceptedAt DateTime?
+  lastLoginAt     DateTime?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -271,6 +284,46 @@ model User {
   payments       Payment[]
   usage          UsageTracking[]
   invoices       Invoice[]
+  passwordResets PasswordResetToken[]
+  emailVerifications EmailVerificationToken[]
+}
+
+/// A single-use, short-lived password reset link. Only the hash is stored.
+model PasswordResetToken {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+/// A single-use email ownership proof. Only the hash is stored.
+model EmailVerificationToken {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+/// Durable rate-limit counters. One row per bucket key; the window resets when
+/// resetAt passes. Kept in the database so limits survive across serverless
+/// instances, unlike the in-memory fallback.
+model RateLimitBucket {
+  key       String   @id
+  count     Int      @default(0)
+  resetAt   DateTime
+  updatedAt DateTime @updatedAt
 }
 
 /// Mirrors lib/billing/plans.ts for provider ids and price snapshots.

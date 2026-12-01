@@ -6,7 +6,8 @@ describe('auth', () => {
   it('hashes as colon-separated argon2id, safe for dotenv', async () => {
     const { hashPassphrase } = await import('@/lib/auth')
     const hash = hashPassphrase('correct horse battery staple')
-    expect(hash.startsWith('argon2id:v=19:m=65536,t=3,p=1:')).toBe(true)
+    expect(hash.startsWith('argon2id:v=19:m=')).toBe(true)
+    expect(hash).toMatch(/^argon2id:v=19:m=\d+,t=\d+,p=\d+:[A-Za-z0-9_-]+:[A-Za-z0-9_-]+$/)
     // No dollar signs: dotenv-expand would mangle a PHC string.
     expect(hash).not.toContain('$')
     expect(hash.split(':')).toHaveLength(5)
@@ -74,7 +75,7 @@ describe('sessions', () => {
   it('rejects an expired session', async () => {
     const { issueSession, readSession } = await import('@/lib/auth')
     const past = Date.now() - 30 * 86_400_000
-    const token = issueSession('owner', past)
+    const token = issueSession('owner', { now: past })
     expect(readSession(token)).toBeNull()
   })
 

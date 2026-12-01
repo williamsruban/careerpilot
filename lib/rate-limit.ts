@@ -35,3 +35,11 @@ export function resetRateLimits(): void {
 }
 
 export const LOGIN_LIMIT = { limit: 5, windowMs: 15 * 60 * 1000 } as const
+export const LOGIN_EMAIL_LIMIT = { limit: 10, windowMs: 15 * 60 * 1000 } as const
+export const REGISTER_LIMIT = { limit: 5, windowMs: 60 * 60 * 1000 } as const
+export const FORGOT_LIMIT = { limit: 5, windowMs: 60 * 60 * 1000 } as const
+export const FORGOT_EMAIL_LIMIT = { limit: 3, windowMs: 60 * 60 * 1000 } as const
+export const RESET_LIMIT = { limit: 10, windowMs: 60 * 60 * 1000 } as const
+export const RESEND_LIMIT = { limit: 3, windowMs: 15 * 60 * 1000 } as const
+export const RESEND_EMAIL_LIMIT = { limit: 3, windowMs: 15 * 60 * 1000 } as const
+export const VERIFY_LIMIT = { limit: 20, windowMs: 15 * 60 * 1000 } as const

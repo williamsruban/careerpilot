@@ -9,11 +9,23 @@ export function RegisterForm() {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [acceptTerms, setAcceptTerms] = useState(false)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+
+  const passwordsMatch = password.length > 0 && password === confirmPassword
+  const canSubmit =
+    name.trim().length >= 2 &&
+    email.trim().length > 0 &&
+    password.length >= 10 &&
+    passwordsMatch &&
+    acceptTerms
 
   async function submit(event: React.FormEvent) {
     event.preventDefault()
+    if (!canSubmit) return
     setBusy(true)
     setError('')
 
@@ -21,12 +33,23 @@ export function RegisterForm() {
       const response = await fetch('/api/auth/register', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ name, email, password }),
+        body: JSON.stringify({ name, email, password, confirmPassword, acceptTerms }),
       })
 
+      const data = (await response.json().catch(() => ({}))) as {
+        error?: string
+        verificationRequired?: boolean
+      }
+
       if (!response.ok) {
-        const data = (await response.json().catch(() => ({}))) as { error?: string }
         setError(data.error ?? 'Could not create the account.')
+        return
+      }
+
+      if (data.verificationRequired) {
+        setNotice(
+          'Check your inbox. We sent a verification link; open it before signing in.',
+        )
         return
       }
 
@@ -39,10 +62,26 @@ export function RegisterForm() {
     }
   }
 
+  if (notice) {
+    return (
+      <div>
+        <p className="notice" role="status">
+          {notice}
+        </p>
+        <p className="small muted" style={{ marginTop: '0.9rem' }}>
+          Wrong address? <Link href="/register">Start again</Link>.
+        </p>
+        <p className="small muted">
+          Already verified? <Link href="/login">Sign in</Link>.
+        </p>
+      </div>
+    )
+  }
+
   return (
     <form onSubmit={submit} noValidate>
       <div className="field" style={{ marginBottom: '0.9rem' }}>
-        <label htmlFor="name">Name</label>
+        <label htmlFor="name">Full name</label>
         <input
           id="name"
           name="name"
@@ -50,8 +89,8 @@ export function RegisterForm() {
           autoComplete="name"
           value={name}
           onChange={(event) => setName(event.target.value)}
+          required
         />
-        <span className="help">Optional. Used on the dashboard and in letters.</span>
       </div>
 
       <div className="field" style={{ marginBottom: '0.9rem' }}>
@@ -83,6 +122,37 @@ export function RegisterForm() {
         <span className="help">At least 10 characters. Never reused from another site.</span>
       </div>
 
+      <div className="field" style={{ marginBottom: '0.9rem' }}>
+        <label htmlFor="confirm-password">Confirm password</label>
+        <input
+          id="confirm-password"
+          name="confirmPassword"
+          type="password"
+          autoComplete="new-password"
+          minLength={10}
+          value={confirmPassword}
+          onChange={(event) => setConfirmPassword(event.target.value)}
+          required
+        />
+        {confirmPassword.length > 0 && !passwordsMatch ? (
+          <span className="help" data-tone="bad">
+            Passwords do not match.
+          </span>
+        ) : null}
+      </div>
+
+      <label className="check" style={{ marginBottom: '0.9rem' }}>
+        <input
+          type="checkbox"
+          checked={acceptTerms}
+          onChange={(event) => setAcceptTerms(event.target.checked)}
+          required
+        />
+        <span>
+          I accept the <Link href="/terms">terms and conditions</Link>.
+        </span>
+      </label>
+
       {error ? (
         <p className="error" role="alert">
           {error}
@@ -90,7 +160,7 @@ export function RegisterForm() {
       ) : null}
 
       <div className="form-actions">
-        <button type="submit" className="btn accent" disabled={busy || !email.trim() || password.length < 10}>
+        <button type="submit" className="btn accent" disabled={busy || !canSubmit}>
           {busy ? 'Creating…' : 'Create the account'}
         </button>
       </div>

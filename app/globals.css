@@ -861,6 +861,38 @@ textarea {
   border-radius: var(--radius);
 }
 
+.notice {
+  font-size: 0.8125rem;
+  color: var(--ink-2);
+  border: 1px solid var(--positive);
+  background: var(--positive-wash);
+  padding: 0.55rem 0.7rem;
+  border-radius: var(--radius);
+}
+
+.field .help[data-tone='bad'] {
+  color: var(--accent);
+}
+
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.check input[type='checkbox'] {
+  width: auto;
+  margin-top: 0.15rem;
+  accent-color: var(--positive);
+}
+
+.check a {
+  color: var(--accent);
+}
+
 /* ---------- lists ---------- */
 
 .list {

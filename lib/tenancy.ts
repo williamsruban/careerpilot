@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation'
 import { getPrisma } from './db'
 import { HttpError, currentSession } from './http'
+import { sessionMatchesUser } from './auth'
 import type { User } from '@/generated/client'
 
 /**
@@ -9,18 +10,35 @@ import type { User } from '@/generated/client'
  */
 export const OWNER_ID = 'owner'
 
-/** Null when there is no valid session or the account no longer exists. */
+/**
+ * Null when there is no valid session, the account no longer exists, the
+ * account is suspended/deactivated, or the token predates a sessionVersion
+ * bump (password reset, sign out everywhere).
+ */
 export async function currentUser(): Promise<User | null> {
   const session = await currentSession()
   if (!session) return null
   const db = await getPrisma()
-  return db.user.findUnique({ where: { id: session.sub } })
+  const user = await db.user.findUnique({ where: { id: session.sub } })
+  if (!user) return null
+  if (!sessionMatchesUser(session, user)) return null
+  return user
 }
 
-/** API guard: a signed-in account, not just a signed cookie. */
+/** API guard: a signed-in, active account with a current session token. */
 export async function requireUser(): Promise<User> {
-  const user = await currentUser()
+  const session = await currentSession()
+  if (!session) throw new HttpError(401, 'Sign in first.')
+
+  const db = await getPrisma()
+  const user = await db.user.findUnique({ where: { id: session.sub } })
   if (!user) throw new HttpError(401, 'Sign in first.')
+  if (user.status !== 'ACTIVE') {
+    throw new HttpError(403, 'This account is suspended. Contact the administrator.')
+  }
+  if (session.v !== user.sessionVersion) {
+    throw new HttpError(401, 'Your session ended. Sign in again.')
+  }
   return user
 }
 
