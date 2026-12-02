@@ -1,7 +1,9 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { JobActions } from '@/components/JobActions'
+import { TailorPanel } from '@/components/TailorPanel'
 import { RoleChip, ScoreBadge, StatusChip } from '@/components/ui'
+import { entitlementsForUser, getUsage } from '@/lib/billing/usage'
 import { getPrisma } from '@/lib/db'
 import { requirePageUser } from '@/lib/tenancy'
 import { relativeDays, shortDate } from '@/lib/format'
@@ -21,6 +23,16 @@ export default async function JobDetailPage({ params }: { params: Promise<{ id: 
   })
 
   if (!job) notFound()
+
+  const [{ plan }, tailoringUsage, resumes] = await Promise.all([
+    entitlementsForUser(db, user.id),
+    getUsage(db, user.id, 'resume_tailoring'),
+    db.resumeVariant.findMany({
+      where: { userId: user.id },
+      select: { id: true, name: true, isDefault: true },
+      orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
+    }),
+  ])
 
   const best = bestScore(job.scores)
   const reasons = best ? (JSON.parse(best.reasonsJson || '[]') as string[]) : []
@@ -122,6 +134,22 @@ export default async function JobDetailPage({ params }: { params: Promise<{ id: 
               applicationId={job.application?.id ?? null}
               status={job.application?.status ?? null}
               letter={job.application?.coverLetterMd ?? null}
+            />
+          </section>
+
+          <section className="panel">
+            <div className="panel-head">
+              <h2>Tailor a resume</h2>
+              <span className="hint">
+                {tailoringUsage.used}/{tailoringUsage.limit} this month · {plan}
+              </span>
+            </div>
+            <TailorPanel
+              jobId={job.id}
+              resumes={resumes}
+              used={tailoringUsage.used}
+              limit={tailoringUsage.limit}
+              plan={plan}
             />
           </section>
 

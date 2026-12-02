@@ -266,3 +266,69 @@ describe('paid plan entitlements', () => {
     expect(await activePlan(db, 'lapsed-user')).toBe('FREE')
   })
 })
+
+describe('monthly meters', () => {
+  it('meters resume tailoring per calendar month on Free', async () => {
+    await createUser('tailor-free')
+
+    expect((await getUsage(db, 'tailor-free', 'resume_tailoring')).window).toBe('month')
+    expect((await getUsage(db, 'tailor-free', 'resume_tailoring')).limit).toBe(2)
+
+    await reserve(db, 'tailor-free', 'resume_tailoring')
+    await reserve(db, 'tailor-free', 'resume_tailoring')
+
+    await expect(reserve(db, 'tailor-free', 'resume_tailoring')).rejects.toMatchObject({
+      status: 402,
+      extra: { feature: 'resume_tailoring', used: 2, limit: 2 },
+    })
+    expect(await readCount('tailor-free', 'resume_tailoring', periodFor('month'))).toBe(2)
+  })
+
+  it('meters interview packs on their own counter', async () => {
+    await createUser('interview-free')
+
+    for (let index = 0; index < 3; index += 1) await reserve(db, 'interview-free', 'interview_prep')
+
+    await expect(reserve(db, 'interview-free', 'interview_prep')).rejects.toMatchObject({
+      status: 402,
+      extra: { feature: 'interview_prep', used: 3, limit: 3 },
+    })
+
+    // One exhausted counter does not block an unrelated feature.
+    await expect(reserve(db, 'interview-free', 'resume_tailoring')).resolves.toBeTruthy()
+    expect(await readCount('interview-free', 'resume_tailoring', periodFor('month'))).toBe(1)
+  })
+
+  it('raises monthly limits for an active Pro subscription', async () => {
+    await createUser('monthly-pro')
+    const plan = await db.plan.upsert({
+      where: { key_interval: { key: 'PRO', interval: 'MONTH' } },
+      update: {},
+      create: { key: 'PRO', name: 'Pro', interval: 'MONTH', amount: 19_900, currency: 'INR' },
+    })
+    await db.subscription.create({
+      data: {
+        userId: 'monthly-pro',
+        planId: plan.id,
+        status: 'ACTIVE',
+        currentPeriodStart: new Date(Date.now() - 86_400_000),
+        currentPeriodEnd: new Date(Date.now() + 30 * 86_400_000),
+      },
+    })
+
+    expect((await getUsage(db, 'monthly-pro', 'resume_tailoring')).limit).toBe(50)
+    expect((await getUsage(db, 'monthly-pro', 'interview_prep')).limit).toBe(50)
+  })
+
+  it('refunds a monthly reservation when the work fails', async () => {
+    await createUser('tailor-fail')
+
+    await expect(
+      withUsage(db, 'tailor-fail', 'resume_tailoring', async () => {
+        throw new Error('template failed')
+      }),
+    ).rejects.toThrow('template failed')
+
+    expect((await getUsage(db, 'tailor-fail', 'resume_tailoring')).used).toBe(0)
+  })
+})

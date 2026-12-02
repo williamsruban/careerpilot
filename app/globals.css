@@ -1228,6 +1228,118 @@ code {
   border: 0;
 }
 
+/* ---------- resumes, interview packs, alerts ---------- */
+
+.resume-row {
+  align-items: flex-start;
+}
+
+.resume-row .what {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.resume-warning {
+  color: var(--caution);
+}
+
+.list .what .resume-warning {
+  color: var(--caution);
+  font-size: 0.75rem;
+}
+
+.resume-details {
+  margin-top: 0.35rem;
+}
+
+.resume-details summary {
+  cursor: pointer;
+  font-size: 0.75rem;
+  color: var(--ink-3);
+}
+
+.resume-output {
+  margin: 0.5rem 0 0;
+  padding: 0.75rem;
+  max-height: 26rem;
+  overflow: auto;
+  background: var(--panel);
+  border: 1px solid var(--rule-soft);
+  border-radius: var(--radius);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.tailor-result {
+  border-top: 1px solid var(--rule-soft);
+  padding-top: 0.75rem;
+}
+
+.link-button {
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+
+.link-button strong {
+  font-weight: 550;
+}
+
+.question-list {
+  margin: 0.5rem 0 0;
+  padding-left: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.question-list li {
+  padding: 0;
+  border: 0;
+  display: block;
+}
+
+.question-category {
+  font-size: 0.625rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.question-text {
+  margin: 0.15rem 0 0;
+  font-size: 0.8125rem;
+  color: var(--ink-1);
+}
+
+.question-hint {
+  margin: 0.15rem 0 0;
+  font-size: 0.75rem;
+  color: var(--ink-3);
+}
+
+.alert-list li[data-unread='true'] {
+  border-left: 2px solid var(--accent);
+  padding-left: 0.6rem;
+}
+
+.alert-kind {
+  display: inline-block;
+  font-size: 0.625rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  margin-bottom: 0.15rem;
+}
+
 /* ---------- responsive ---------- */
 
 @media (max-width: 1080px) {

@@ -95,17 +95,17 @@ describe('remote migration ledger', () => {
 
     const first = run(['--allow-file'], database)
     expect(first.status, first.stderr).toBe(0)
-    expect(first.stdout).toContain('4 applied now')
+    expect(first.stdout).toContain('5 applied now')
 
     const rows = ledgerRows(database)
-    expect(rows).toHaveLength(4)
+    expect(rows).toHaveLength(5)
     expect(rows?.every((row) => row.baseline === 0)).toBe(true)
     expect(jobPostingColumns(database)).toContain('userId')
 
     const second = run(['--allow-file'], database)
     expect(second.status, second.stderr).toBe(0)
     expect(second.stdout).toContain('Nothing to apply')
-    expect(ledgerRows(database)).toHaveLength(4)
+    expect(ledgerRows(database)).toHaveLength(5)
   })
 
   it('does not create a ledger during a dry run', () => {
@@ -131,6 +131,7 @@ describe('remote migration ledger', () => {
       { name: '20261130193208_saas_billing', baseline: 0 },
       { name: '20261201011000_tenancy_users', baseline: 0 },
       { name: '20261201030000_auth_hardening', baseline: 0 },
+      { name: '20261202090000_resume_interview_alerts', baseline: 0 },
     ])
     expect(jobPostingColumns(database)).toContain('userId')
   })

@@ -131,14 +131,78 @@ model ResumeVariant {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   name      String
   contentMd String
+  /// Original upload name, when the variant came from a file.
+  sourceFilename String?
+  /// Deterministic parse: contact details, sections, skills, warnings.
+  parsedJson String  @default("{}")
   /// JSON array. SQLite has no scalar lists.
   tagsJson  String   @default("[]")
   isDefault Boolean  @default(false)
   createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   applications Application[]
+  tailorings   ResumeTailoring[]
 
   @@index([userId])
+}
+
+/// One deterministic tailoring pass: a resume variant rewritten for a job.
+/// Kept as history so a user can compare runs and reuse the markdown.
+model ResumeTailoring {
+  id              String        @id @default(cuid())
+  userId          String        @default("owner")
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resumeVariantId String
+  resumeVariant   ResumeVariant @relation(fields: [resumeVariantId], references: [id], onDelete: Cascade)
+  jobId           String
+  job             JobPosting    @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  contentMd       String
+  /// Keywords the job asks for that the resume already shows.
+  matchedJson     String        @default("[]")
+  /// Keywords the job asks for that the resume does not mention.
+  gapsJson        String        @default("[]")
+  createdAt       DateTime      @default(now())
+
+  @@index([userId, createdAt])
+  @@index([resumeVariantId, jobId])
+}
+
+/// A generated interview preparation pack, optionally tied to a captured job.
+model InterviewPack {
+  id            String      @id @default(cuid())
+  userId        String      @default("owner")
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobId         String?
+  job           JobPosting? @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  roleFamily    RoleFamily?
+  questionsJson String      @default("[]")
+  createdAt     DateTime    @default(now())
+
+  @@index([userId, createdAt])
+}
+
+/// An in-app alert derived from the user's own pipeline and job rows.
+/// dedupeKey makes regeneration idempotent; dismissal survives a refresh.
+model Alert {
+  id          String    @id @default(cuid())
+  userId      String    @default("owner")
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind        String
+  dedupeKey   String
+  title       String
+  body        String
+  href        String?
+  /// Pro-only alert types.
+  advanced    Boolean   @default(false)
+  dueAt       DateTime?
+  readAt      DateTime?
+  dismissedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, dismissedAt, readAt])
 }
 
 model JobPosting {
@@ -164,6 +228,8 @@ model JobPosting {
 
   scores      MatchScore[]
   application Application?
+  tailorings  ResumeTailoring[]
+  interviewPacks InterviewPack[]
 
   @@unique([userId, dedupeKey])
   @@index([userId, roleFamily])
@@ -286,6 +352,9 @@ model User {
   invoices       Invoice[]
   passwordResets PasswordResetToken[]
   emailVerifications EmailVerificationToken[]
+  resumeTailorings ResumeTailoring[]
+  interviewPacks   InterviewPack[]
+  alerts           Alert[]
 }
 
 /// A single-use, short-lived password reset link. Only the hash is stored.

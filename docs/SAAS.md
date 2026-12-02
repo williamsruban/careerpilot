@@ -283,7 +283,7 @@ Phase 0 decisions changed the order. The agreed sequence is:
 | --- | --- | --- |
 | M1 | Ledger-based Turso runner (**done**) | Reviewed |
 | M2 | Auth completion: Resend, verification, reset, status, session version (**done**) | M1 |
-| M3 | Missing paid features: resume upload/parsing, tailoring, interview prep, alerts | M2 |
+| M3 | Missing paid features: resume upload/parsing, tailoring, interview prep, alerts (**done**) | M2 |
 | M4 | Admin (owner-only admin), audit log, user management | M3 |
 | M5 | Razorpay Test Mode and billing pages | M3/M4 |
 | M6 | Per-device extension tokens and 402/403 handling | M2 |
@@ -295,9 +295,8 @@ Phase 0 decisions changed the order. The agreed sequence is:
 1. **Tenancy:** additive multi-tenant accounts (chosen). The passphrase remains
    the owner/admin door; customers register with email and password.
 2. **Unbuilt features:** the user chose to **build them before billing**:
-   resume upload/parsing, tailoring, interview prep and job alerts. They are not
-   sold until they exist. Pro currently enforces only the two meters that are
-   already implemented.
+   resume upload/parsing, tailoring, interview prep and job alerts. M3 built all
+   four as deterministic features; billing still comes after M4/M5.
 3. **"AI" wording:** the letter engine is deterministic. Keep calling it a
    cover letter, not AI tailoring, until a provider exists.
 4. **Email:** Resend is the chosen transport for verification and reset. Locally
@@ -426,3 +425,91 @@ Full suite: **150 passed / 14 files**. `tsc` clean, `next build` compiled.
   `REQUIRE_EMAIL_VERIFICATION`.
 - The owner account has no email; it signs in with the passphrase only.
 - Audit logging for admin actions is M4.
+
+## 15. Phase M3 - deterministic paid features
+
+M3 adds the four features the earlier plan marked as missing. There is still no
+AI provider and no Apify call: parsing, tailoring, questions and alerts are all
+plain rules over the user's own rows.
+
+### Schema (`20261202090000_resume_interview_alerts`)
+
+- `ResumeVariant` gains `sourceFilename`, `parsedJson` and `updatedAt`.
+- `ResumeTailoring` stores one template pass: variant, job, output markdown,
+  matched keywords and gaps.
+- `InterviewPack` stores generated questions, optionally tied to a job, and is
+  kept when the job is deleted (`onDelete: SetNull`).
+- `Alert` stores derived alerts. `@@unique([userId, dedupeKey])` makes
+  regeneration idempotent; `readAt` and `dismissedAt` survive a refresh.
+
+### Resume upload and parsing
+
+- `lib/resume/extract.ts` reads PDF (`unpdf`), DOCX (`mammoth`), TXT and
+  Markdown. Files are parsed locally; the 5 MB limit is enforced before parse.
+  Legacy `.doc` and scanned PDFs without a text layer are rejected with a plain
+  explanation.
+- `lib/resume/parse.ts` finds the name, email, phone, links, sections, skills,
+  seniority hint and warnings. It also picks up role vocabulary from bullets, so
+  a resume that mentions Next.js in experience still contributes the skill.
+- `lib/resume/service.ts` owns create/update/delete and the
+  `resumeProfiles` limit (Free 1, Pro 3), counted from the user's own rows.
+  The first resume becomes the default; deleting the default promotes the oldest
+  remaining one.
+- `app/api/resumes` accepts JSON paste or multipart upload;
+  `app/api/resumes/[id]` supports read/update/delete. `/resumes` shows parsed
+  details and warnings before the user trusts them.
+
+### Tailoring, interview prep and alerts
+
+- `lib/resume/tailor.ts` rebuilds a resume from the parsed sections with a fixed
+  template. Experience, projects and education are copied verbatim; the summary
+  and skill order are adjusted to the job. Missing keywords become suggestions,
+  never invented history. `POST /api/resumes/[id]/tailor` stores each pass.
+- `lib/interview/bank.ts` is a fixed behavioural bank plus a technical bank per
+  role family, role-specific prompts built from the job, and logistics prompts
+  that quote the answer vault. `POST /api/interview` stores a pack.
+- `lib/alerts.ts` derives deadline, due-soon, stale-application and
+  high-match alerts. Sort order is kind first (due, soon, stale, match), then
+  date. `syncAlerts` upserts by dedupe key and dismisses alerts whose reason has
+  gone away (the deadline moved, the job was tracked, the application advanced);
+  a manual dismissal is never undone. Free accounts never see the advanced
+  high-match alerts.
+- Resume uploads are limited to 20 per user per hour in addition to the plan
+  slot check, so an exhausted plan cannot be used to burn PDF parsing work.
+- Pages: `/resumes`, `/interview`, `/alerts`; job detail gains a tailor panel and
+  an interview link. The rail shows an unread alert count.
+
+### Meters
+
+`lib/billing/usage.ts` now meters `resume_tailoring` (monthly Free 2 / Pro 50)
+and `interview_prep` (monthly Free 3 / Pro 50) in addition to daily jobs and
+match analyses. Tailoring and interview writes reserve before doing work and
+refund if the write fails.
+
+### Security
+
+Every new service takes the verified user id from the session. Reads, updates
+and deletes filter by both row id and `userId`; a cross-user request returns 404
+rather than leaking whether the row exists. Alert updates use
+`updateMany({ where: { id, userId } })`, so the ownership check is part of the
+write.
+
+### Tests
+
+New files: `tests/unit/resume.test.ts` (parse, tailoring determinism, interview
+bank), `tests/unit/resume-service.test.ts` (plan limits, default rules, IDOR),
+`tests/unit/alerts.test.ts` (dedupe keys, plan gating, ordering) and new monthly
+meter cases in `tests/unit/usage.test.ts`. The remote-migration test was updated
+for the fifth migration.
+
+Full suite: **184 passed / 17 files**. `tsc` clean, `next build` compiled. Live
+smoke on port 3101: **24/24** checks, including Free 402s and four IDOR attempts.
+
+### Pending after M3
+
+- The resume page supports add, delete and make-default; editing an existing
+  body is available through `PATCH /api/resumes/[id]` but has no inline form yet.
+- A scanned PDF with no text layer must still be pasted manually.
+- Alerts are in-app only. There is no email/push transport and no scheduler;
+  generation happens when the authenticated shell or `/alerts` is loaded.
+- Billing, admin and extension tokens remain M5, M4 and M6.

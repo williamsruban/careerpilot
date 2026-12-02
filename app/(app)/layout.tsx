@@ -1,5 +1,7 @@
 import { redirect } from 'next/navigation'
 import { Rail } from '@/components/Rail'
+import { syncAlerts, unreadAlertCount } from '@/lib/alerts'
+import { entitlementsForUser } from '@/lib/billing/usage'
 import { getPrisma } from '@/lib/db'
 import { currentSession } from '@/lib/http'
 import { initials } from '@/lib/format'
@@ -12,7 +14,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const userId = session.sub
 
   const db = await getPrisma()
-  const [profile, jobCount, pipelineCount, dueCount] = await Promise.all([
+  const [profile, jobCount, pipelineCount, dueCount, planEntitlements] = await Promise.all([
     db.profile.findUnique({ where: { userId } }),
     db.jobPosting.count({ where: { userId } }),
     db.application.count({
@@ -22,7 +24,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       },
     }),
     db.application.count({ where: { userId, nextActionAt: { lte: new Date() } } }),
+    entitlementsForUser(db, userId),
   ])
+
+  await syncAlerts(db, userId, planEntitlements.entitlements)
+  const alertCount = await unreadAlertCount(
+    db,
+    userId,
+    planEntitlements.entitlements.jobAlerts === 'advanced',
+  )
 
   const name = profile?.fullName?.trim() || 'You'
 
@@ -31,7 +41,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <Rail
         name={name}
         initials={initials(name) || 'Y'}
-        counts={{ jobs: jobCount, pipeline: pipelineCount, overview: dueCount }}
+        counts={{ jobs: jobCount, pipeline: pipelineCount, overview: dueCount, alerts: alertCount }}
       />
       <main className="main">{children}</main>
     </div>

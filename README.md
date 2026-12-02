@@ -88,16 +88,24 @@ empty, skip `db:seed`.
 - **Email:** Resend. Set `RESEND_API_KEY`, `MAIL_FROM` and `APP_URL`. Without a
   key in development, links print to the server console. Set
   `REQUIRE_EMAIL_VERIFICATION=true` once a sender is verified.
-- **Free:** 10 job captures/day, 10 match analyses/day.
-- **Pro:** 100 job captures/day, 100 match analyses/day. ₹199/month or
-  ₹1,999/year; prices come from `lib/billing/plans.ts` and can be overridden
-  with `CAREERPILOT_PRO_MONTHLY_PRICE` / `..._YEARLY_PRICE`.
+- **Free:** 10 job captures/day, 1 resume profile, 10 match analyses/day,
+  2 resume tailorings/month, 3 interview packs/month, basic alerts.
+- **Pro:** 100 job captures/day, 3 resume profiles, 100 match analyses/day,
+  50 resume tailorings/month, 50 interview packs/month, advanced alerts and
+  analytics. ₹199/month or ₹1,999/year; prices come from `lib/billing/plans.ts`
+  and can be overridden with `CAREERPILOT_PRO_MONTHLY_PRICE` /
+  `..._YEARLY_PRICE`.
 - Limits are enforced server-side by `lib/billing/usage.ts` with an atomic
   conditional upsert. A failed operation refunds its reservation. Exceeding a
   limit returns `402` with `code: "UPGRADE_REQUIRED"`.
-- Resume tailoring, interview prep and job alerts are **not sold yet**. The
-  agreed next step is to build them before billing; until they exist they are
-  not part of the paid promise.
+- **Resumes:** upload PDF, DOCX, TXT or Markdown, or paste text. Parsing is local
+  and deterministic (`lib/resume/parse.ts`); nothing goes to an external parser.
+- **Tailoring:** rebuilds a resume for a specific job with a fixed template,
+  matched/gap keywords and suggestions. It never invents experience.
+- **Interview prep:** a fixed question bank by role family, salted with the job
+  and the answers in the vault.
+- **Alerts:** deadlines and stale applications on both plans; strong-match
+  suggestions are Pro. Alerts are deduplicated, readable and dismissable.
 
 Billing uses Razorpay in Test Mode only. See [docs/SAAS.md](docs/SAAS.md) for
 the phase log, the migration ordering on Turso, and the go-live checklist.
@@ -173,7 +181,7 @@ automation, enter it by hand.
 
 ```bash
 npm run typecheck     # TypeScript, strict
-npm test              # 150 unit tests (vitest)
+npm test              # 184 unit tests (vitest)
 npm run test:e2e      # Playwright against a local fake ATS form
 npm run verify        # all three
 ```

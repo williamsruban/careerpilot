@@ -7,10 +7,16 @@ import { entitlementsFor, isPlanKey, type Entitlements, type PlanKey } from './p
 /**
  * Metered features and the window each one resets on.
  *
- * Only features that actually exist are enforced. Resume tailoring, interview
- * prep and job alerts are roadmap items and are deliberately not metered yet.
+ * Every feature here exists in the app. Resume upload itself is limited by the
+ * `resumeProfiles` row count, not by a counter; tailoring and interview packs
+ * are the monthly meters the plans sell.
  */
-export const METERED_FEATURES = ['jobs', 'resume_match'] as const
+export const METERED_FEATURES = [
+  'jobs',
+  'resume_match',
+  'resume_tailoring',
+  'interview_prep',
+] as const
 export type MeteredFeature = (typeof METERED_FEATURES)[number]
 
 type Window = 'day' | 'month'
@@ -18,16 +24,22 @@ type Window = 'day' | 'month'
 const WINDOW: Record<MeteredFeature, Window> = {
   jobs: 'day',
   resume_match: 'day',
+  resume_tailoring: 'month',
+  interview_prep: 'month',
 }
 
 const LIMIT_KEY: Record<MeteredFeature, keyof Entitlements> = {
   jobs: 'jobsPerDay',
   resume_match: 'resumeMatchPerDay',
+  resume_tailoring: 'resumeTailoringPerMonth',
+  interview_prep: 'interviewPrepPerMonth',
 }
 
 const FEATURE_LABEL: Record<MeteredFeature, string> = {
   jobs: 'job captures',
   resume_match: 'match analyses',
+  resume_tailoring: 'resume tailorings',
+  interview_prep: 'interview prep packs',
 }
 
 /** Local calendar day ("2026-12-01") or month ("2026-12") in the app timezone. */
