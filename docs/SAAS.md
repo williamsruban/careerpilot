@@ -478,6 +478,11 @@ plain rules over the user's own rows.
   slot check, so an exhausted plan cannot be used to burn PDF parsing work.
 - Pages: `/resumes`, `/interview`, `/alerts`; job detail gains a tailor panel and
   an interview link. The rail shows an unread alert count.
+- Alerts refresh on `/overview` and `/alerts`, and by a protected daily cron
+  (`/api/cron/alerts`, authenticated with `CRON_SECRET`). The authenticated
+  layout only reads the unread count, so navigation no longer writes alert rows.
+- A resume body can be edited inline on `/resumes`; saving re-runs the parser and
+  refreshes the stored summary and tags.
 
 ### Meters
 
@@ -498,18 +503,18 @@ write.
 
 New files: `tests/unit/resume.test.ts` (parse, tailoring determinism, interview
 bank), `tests/unit/resume-service.test.ts` (plan limits, default rules, IDOR),
-`tests/unit/alerts.test.ts` (dedupe keys, plan gating, ordering) and new monthly
-meter cases in `tests/unit/usage.test.ts`. The remote-migration test was updated
-for the fifth migration.
+`tests/unit/alerts.test.ts` (dedupe keys, plan gating, ordering),
+`tests/unit/cron.test.ts` (cron auth) and new monthly meter cases in
+`tests/unit/usage.test.ts`. The remote-migration test was updated for the fifth
+migration.
 
-Full suite: **184 passed / 17 files**. `tsc` clean, `next build` compiled. Live
+Full suite: **189 passed / 18 files**. `tsc` clean, `next build` compiled. Live
 smoke on port 3101: **24/24** checks, including Free 402s and four IDOR attempts.
 
 ### Pending after M3
 
-- The resume page supports add, delete and make-default; editing an existing
-  body is available through `PATCH /api/resumes/[id]` but has no inline form yet.
 - A scanned PDF with no text layer must still be pasted manually.
-- Alerts are in-app only. There is no email/push transport and no scheduler;
-  generation happens when the authenticated shell or `/alerts` is loaded.
+- Alerts are in-app only. The daily cron refreshes them, but there is no
+  email/push transport and no delivery guarantee while the deployment sleeps.
+- Set `CRON_SECRET` in production; without it the cron endpoint returns 503.
 - Billing, admin and extension tokens remain M5, M4 and M6.

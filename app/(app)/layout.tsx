@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation'
 import { Rail } from '@/components/Rail'
-import { syncAlerts, unreadAlertCount } from '@/lib/alerts'
+import { unreadAlertCount } from '@/lib/alerts'
 import { entitlementsForUser } from '@/lib/billing/usage'
 import { getPrisma } from '@/lib/db'
 import { currentSession } from '@/lib/http'
@@ -27,7 +27,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     entitlementsForUser(db, userId),
   ])
 
-  await syncAlerts(db, userId, planEntitlements.entitlements)
   const alertCount = await unreadAlertCount(
     db,
     userId,

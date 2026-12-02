@@ -2,6 +2,8 @@ import Link from 'next/link'
 import { Funnel } from '@/components/Funnel'
 import { TodayKicker } from '@/components/TodayKicker'
 import { Empty, PageHead, ScoreBadge, StatusChip } from '@/components/ui'
+import { syncAlerts } from '@/lib/alerts'
+import { entitlementsForUser } from '@/lib/billing/usage'
 import { getPrisma } from '@/lib/db'
 import { requirePageUser } from '@/lib/tenancy'
 import { APP_TIME_ZONE, inDays, relativeDays, todayLabel } from '@/lib/format'
@@ -14,6 +16,11 @@ export default async function OverviewPage() {
   const user = await requirePageUser()
   const db = await getPrisma()
   const now = new Date()
+
+  // The overview is the landing page, so it is the natural place to refresh the
+  // alert list. Other pages only read the unread count for the rail.
+  const { entitlements } = await entitlementsForUser(db, user.id, now)
+  await syncAlerts(db, user.id, entitlements, now)
 
   const [applications, openJobs] = await Promise.all([
     db.application.findMany({ where: { userId: user.id }, include: { job: true }, orderBy: { nextActionAt: 'asc' } }),

@@ -1,5 +1,6 @@
 import type { PrismaClient } from '@/generated/client'
 import type { Entitlements } from '@/lib/billing/plans'
+import { entitlementsForUser } from '@/lib/billing/usage'
 
 /**
  * In-app alerts derived from rows the user already owns.
@@ -224,6 +225,43 @@ export async function syncAlerts(
   }
 
   return candidates.length
+}
+
+export interface AlertSyncSummary {
+  users: number
+  alerts: number
+  failed: number
+}
+
+/**
+ * Refresh alerts for every active account. Used by the daily cron and safe to
+ * run alongside a page request: `syncAlerts` is idempotent, so the worst case is
+ * duplicated work, not duplicated alerts. One failing user does not stop the
+ * rest of the batch.
+ */
+export async function syncAlertsForAllUsers(
+  db: PrismaClient,
+  now = new Date(),
+): Promise<AlertSyncSummary> {
+  const users = await db.user.findMany({
+    where: { status: 'ACTIVE' },
+    select: { id: true },
+  })
+
+  let alerts = 0
+  let failed = 0
+
+  for (const user of users) {
+    try {
+      const { entitlements } = await entitlementsForUser(db, user.id, now)
+      alerts += await syncAlerts(db, user.id, entitlements, now)
+    } catch (error) {
+      failed += 1
+      console.error('[careerpilot] alert sync failed for one account', error)
+    }
+  }
+
+  return { users: users.length, alerts, failed }
 }
 
 export async function listAlerts(

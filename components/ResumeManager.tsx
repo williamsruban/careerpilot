@@ -42,6 +42,7 @@ export function ResumeManager({
   const [error, setError] = useState('')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState('')
+  const [editing, setEditing] = useState<{ id: string; name: string; content: string } | null>(null)
 
   const atLimit = used >= limit
 
@@ -86,6 +87,59 @@ export function ResumeManager({
     }
   }
 
+  async function startEdit(id: string) {
+    setBusy(id)
+    setError('')
+    setNote('')
+
+    try {
+      const response = await fetch(`/api/resumes/${id}`)
+      const data = (await response.json().catch(() => ({}))) as {
+        error?: string
+        resume?: { id: string; name: string; contentMd: string }
+      }
+      if (!response.ok || !data.resume) {
+        setError(data.error ?? 'Could not load that resume.')
+        return
+      }
+      setEditing({ id: data.resume.id, name: data.resume.name, content: data.resume.contentMd })
+    } catch {
+      setError('Could not reach the app. Is the server running?')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  async function saveEdit(event: React.FormEvent) {
+    event.preventDefault()
+    if (!editing) return
+
+    setBusy('edit')
+    setError('')
+    setNote('')
+
+    try {
+      const response = await fetch(`/api/resumes/${editing.id}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: editing.name.trim(), content: editing.content }),
+      })
+      const data = (await response.json().catch(() => ({}))) as { error?: string }
+      if (!response.ok) {
+        setError(data.error ?? 'Could not save the changes.')
+        return
+      }
+
+      setEditing(null)
+      setNote('Resume updated and re-parsed.')
+      router.refresh()
+    } catch {
+      setError('Could not reach the app. Is the server running?')
+    } finally {
+      setBusy('')
+    }
+  }
+
   async function makeDefaultVariant(id: string) {
     setBusy(id)
     setError('')
@@ -117,6 +171,7 @@ export function ResumeManager({
         setError(data.error ?? 'Could not delete the resume.')
         return
       }
+      if (editing?.id === id) setEditing(null)
       router.refresh()
     } finally {
       setBusy('')
@@ -177,6 +232,14 @@ export function ResumeManager({
                   </details>
                 </div>
                 <div className="actions">
+                  <button
+                    type="button"
+                    className="btn secondary small"
+                    onClick={() => startEdit(variant.id)}
+                    disabled={busy !== ''}
+                  >
+                    Edit
+                  </button>
                   {!variant.isDefault ? (
                     <button
                       type="button"
@@ -201,6 +264,74 @@ export function ResumeManager({
           </ul>
         )}
       </section>
+
+      {editing ? (
+        <section className="panel">
+          <div className="panel-head">
+            <h2>Edit resume</h2>
+            <span className="hint">saving re-parses the text</span>
+          </div>
+
+          <form onSubmit={saveEdit} noValidate>
+            <div className="form-grid">
+              <div className="field">
+                <label htmlFor="edit-resume-name">Name</label>
+                <input
+                  id="edit-resume-name"
+                  type="text"
+                  value={editing.name}
+                  onChange={(event) => setEditing({ ...editing, name: event.target.value })}
+                  disabled={busy === 'edit'}
+                />
+              </div>
+            </div>
+
+            <div className="field" style={{ marginTop: '0.75rem' }}>
+              <label htmlFor="edit-resume-text">Resume text</label>
+              <textarea
+                id="edit-resume-text"
+                rows={16}
+                value={editing.content}
+                onChange={(event) => setEditing({ ...editing, content: event.target.value })}
+                disabled={busy === 'edit'}
+              />
+              <span className="help">
+                {editing.content.length.toLocaleString()} characters. Contact details, sections and
+                skills are re-read when you save.
+              </span>
+            </div>
+
+            {error ? (
+              <p className="error" role="alert" style={{ marginTop: '0.75rem' }}>
+                {error}
+              </p>
+            ) : null}
+
+            <div className="form-actions">
+              <button
+                type="submit"
+                className="btn accent"
+                disabled={
+                  busy === 'edit' || editing.name.trim().length < 2 || editing.content.trim().length < 40
+                }
+              >
+                {busy === 'edit' ? 'Saving…' : 'Save changes'}
+              </button>
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => {
+                  setEditing(null)
+                  setError('')
+                }}
+                disabled={busy === 'edit'}
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        </section>
+      ) : null}
 
       <section className="panel">
         <div className="panel-head">
