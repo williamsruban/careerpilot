@@ -3,9 +3,10 @@
  * injected into the active tab on that click via chrome.scripting, so the
  * extension holds no standing host access to job sites.
  *
- * The dashboard URL is configurable because the same build talks to the local
- * dev server and to the deployed instance. Requests carry the dashboard's
- * session cookie, so sign in to that instance in this browser first.
+ * Authentication is a per-device token created in the dashboard under
+ * Settings. It is sent as `Authorization: Bearer ...` and never shares the
+ * dashboard cookie, so this extension can only ever reach the account that
+ * issued the token. Revoking it in Settings cuts this browser off at once.
  */
 const DEFAULT_BASE = 'https://careerpilot-bice-sigma.vercel.app'
 
@@ -13,11 +14,13 @@ const statusEl = document.getElementById('status')
 const fillButton = document.getElementById('fill')
 const saveButton = document.getElementById('save')
 const baseInput = document.getElementById('base')
+const tokenInput = document.getElementById('token')
 const baseButton = document.getElementById('save-base')
 const baseLabel = document.getElementById('base-label')
 const dashLink = document.getElementById('dash')
 
 let apiBase = DEFAULT_BASE
+let apiToken = ''
 
 function say(text, tone) {
   statusEl.textContent = text
@@ -33,28 +36,46 @@ function normaliseBase(value) {
 
 async function loadBase() {
   try {
-    const stored = await chrome.storage.local.get('apiBase')
+    const stored = await chrome.storage.local.get(['apiBase', 'extensionToken'])
     if (stored && stored.apiBase) apiBase = normaliseBase(stored.apiBase)
+    if (stored && stored.extensionToken) apiToken = String(stored.extensionToken).trim()
   } catch (error) {
     // Storage is optional; fall back to the compiled default.
   }
   baseLabel.textContent = apiBase.replace(/^https?:\/\//, '')
   baseInput.value = apiBase
-  dashLink.href = apiBase + '/autofill'
+  tokenInput.value = apiToken
+  dashLink.href = apiBase + '/settings'
+}
+
+function authHeaders() {
+  const headers = {}
+  if (apiToken) headers.authorization = 'Bearer ' + apiToken
+  return headers
 }
 
 async function health() {
   try {
-    const response = await fetch(apiBase + '/api/answers', { credentials: 'include', cache: 'no-store' })
+    const response = await fetch(apiBase + '/api/answers', {
+      headers: authHeaders(),
+      cache: 'no-store',
+    })
     if (response.status === 401) {
-      say('Dashboard is running. Open it, sign in, then come back.', 'warn')
+      say(
+        apiToken
+          ? 'That token is invalid or was revoked. Create a new one in Settings.'
+          : 'Paste an extension token from Settings, then save the connection.',
+        'warn',
+      )
+    } else if (response.status === 403) {
+      say('This account cannot use the extension right now. Check Settings.', 'warn')
     } else if (!response.ok) {
-      say(`Dashboard answered ${response.status}. Check the URL under Dashboard.`, 'bad')
+      say(`Dashboard answered ${response.status}. Check the URL under Connected to.`, 'bad')
     } else {
-      say('Ready. Signed in to the dashboard.', 'ok')
+      say('Ready. Connected with a device token.', 'ok')
     }
   } catch (error) {
-    say(`Dashboard not reachable at ${apiBase}. Check the URL under Dashboard.`, 'bad')
+    say(`Dashboard not reachable at ${apiBase}. Check the URL under Connected to.`, 'bad')
   }
 }
 
@@ -75,14 +96,20 @@ async function inject(tabId, files) {
 }
 
 async function api(path, options) {
+  const request = { ...(options || {}) }
+  request.headers = { ...(request.headers || {}), ...authHeaders() }
   const response = await fetch(apiBase + path, {
-    credentials: 'include',
     cache: 'no-store',
-    ...options,
+    ...request,
   })
   const data = await response.json().catch(() => ({}))
   if (!response.ok) {
-    if (response.status === 401) throw new Error('Not signed in. Open the dashboard, sign in, then try again.')
+    if (response.status === 401) {
+      throw new Error('The extension token is invalid or was revoked. Create a new one in Settings.')
+    }
+    if (response.status === 403) {
+      throw new Error('This account is not allowed to use the extension. Check Settings.')
+    }
     throw new Error(data.error || `Dashboard said ${response.status}.`)
   }
   return data
@@ -92,14 +119,16 @@ baseButton.addEventListener('click', async () => {
   baseButton.disabled = true
   try {
     apiBase = normaliseBase(baseInput.value)
+    apiToken = tokenInput.value.trim()
     try {
-      await chrome.storage.local.set({ apiBase })
+      await chrome.storage.local.set({ apiBase, extensionToken: apiToken })
     } catch (error) {
       // Keep the in-memory value even when storage is unavailable.
     }
     baseInput.value = apiBase
+    tokenInput.value = apiToken
     baseLabel.textContent = apiBase.replace(/^https?:\/\//, '')
-    dashLink.href = apiBase + '/autofill'
+    dashLink.href = apiBase + '/settings'
     await health()
   } finally {
     baseButton.disabled = false

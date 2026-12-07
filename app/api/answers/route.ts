@@ -8,7 +8,7 @@ import {
   readJson,
   withExtensionCors,
 } from '@/lib/http'
-import { requireUser } from '@/lib/tenancy'
+import { requireExtensionUser } from '@/lib/tenancy'
 
 export const dynamic = 'force-dynamic'
 
@@ -17,7 +17,7 @@ const answersSchema = z.record(z.string(), z.string())
 export async function GET(request: Request) {
   return withExtensionCors(request, () =>
     handle(async () => {
-      const user = await requireUser()
+      const user = await requireExtensionUser(request)
       const db = await getPrisma()
       const profile = await db.profile.findUnique({ where: { userId: user.id } })
       const answers = profile ? (JSON.parse(profile.answersJson || '{}') as Record<string, string>) : {}
@@ -29,7 +29,7 @@ export async function GET(request: Request) {
 export async function PUT(request: Request) {
   return withExtensionCors(request, () =>
     handle(async () => {
-      const user = await requireUser()
+      const user = await requireExtensionUser(request)
       if (!isAllowedOrigin(request)) return json({ error: 'Bad origin.' }, { status: 403 })
 
       const parsed = answersSchema.safeParse(await readJson(request))

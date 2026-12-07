@@ -118,6 +118,9 @@ empty, skip `db:seed`.
   checks the order owner before granting Pro; the webhook repeats the same
   idempotent activation. Only Test Mode keys (`rzp_test_...`) are accepted; live
   keys are refused until go-live. Paying again extends the current period.
+- **Extension tokens:** Settings issues one revocable token per browser. Only
+  its SHA-256 hash is stored and the raw value is shown once; the extension
+  sends it as a bearer token, so it can only reach its own account.
 
 Billing uses Razorpay in Test Mode only. See [docs/SAAS.md](docs/SAAS.md) for
 the phase log, the migration ordering on Turso, and the go-live checklist.
@@ -149,11 +152,16 @@ Two surfaces, one engine (`extension/engine.js`):
 Load the extension: `chrome://extensions` → Developer mode → **Load unpacked**
 → pick the `extension/` folder.
 
-The popup starts with a **Dashboard** field near the top; it defaults to the
+The popup starts with a **Connected to** panel near the top; it defaults to the
 deployed instance and remembers whatever you type there. Point it at
-`http://localhost:3000` to use the local copy instead. The popup sends your
-dashboard session cookie, so sign in to that instance in the same browser
-profile first — the status line tells you which of the two is wrong.
+`http://localhost:3000` to use the local copy instead.
+
+Authentication is a per-device token, not your dashboard cookie. In the
+dashboard open **Settings → Browser extension**, create a token, copy it once,
+and paste it into the popup's **Extension token** field. The token can be
+revoked there at any time, and one browser can never read another account's
+data. Older builds that still send the session cookie keep working, but the
+token path is the supported one.
 
 ```bash
 # Dry run: print the plan, change nothing.
@@ -193,7 +201,7 @@ automation, enter it by hand.
 
 ```bash
 npm run typecheck     # TypeScript, strict
-npm test              # 227 unit tests (vitest)
+npm test              # 240 unit tests (vitest)
 npm run test:e2e      # Playwright against a local fake ATS form
 npm run verify        # all three
 ```

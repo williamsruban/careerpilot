@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation'
 import { getPrisma } from './db'
 import { HttpError, currentSession } from './http'
 import { sessionMatchesUser } from './auth'
+import { authenticateExtensionToken } from './extension-tokens'
 import type { User } from '@/generated/client'
 
 /**
@@ -46,6 +47,25 @@ export async function requireUser(): Promise<User> {
 export async function requireAdmin(): Promise<User> {
   const user = await requireUser()
   if (user.role !== 'ADMIN') throw new HttpError(403, 'Not allowed.')
+  return user
+}
+
+/**
+ * Guard for extension-facing APIs.
+ *
+ * A bearer token is used when present and never falls back to the dashboard
+ * cookie on failure: an invalid token is a 401, not a silent switch to whoever
+ * happens to be signed in. Without a bearer token the normal cookie guard still
+ * applies, so the web app and older extension builds keep working.
+ */
+export async function requireExtensionUser(request: Request): Promise<User> {
+  const header = request.headers.get('authorization') ?? ''
+  const match = /^Bearer\s+(.+)$/i.exec(header.trim())
+  if (!match) return requireUser()
+
+  const db = await getPrisma()
+  const user = await authenticateExtensionToken(db, match[1].trim())
+  if (!user) throw new HttpError(401, 'This extension token is invalid or was revoked.')
   return user
 }
 

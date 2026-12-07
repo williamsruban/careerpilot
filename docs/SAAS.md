@@ -88,9 +88,10 @@ which accepts the app's own origin and `chrome-extension://` /
 ## 5. Chrome extension
 
 - Manifest V3, `popup.html`/`popup.js`, `content.js`, `engine.js`.
-- Popup stores the dashboard base URL in `chrome.storage.local`, signs in via
-  the dashboard cookie (`credentials: "include"`), and calls `/api/answers`,
-  `/api/jobs`, `/api/fill`.
+- Popup stores the dashboard base URL and a per-device token in
+  `chrome.storage.local`, and sends the token as
+  `Authorization: Bearer cp_ext_...` to `/api/answers`, `/api/jobs`, `/api/fill`.
+  The dashboard cookie is only a fallback for older builds.
 - `content.js` reads only the visible LinkedIn job pane or schema.org data from
   the page already open. It never navigates, queues or submits.
 - `engine.js` fills forms but explicitly leaves submission to the user.
@@ -286,7 +287,7 @@ Phase 0 decisions changed the order. The agreed sequence is:
 | M3 | Missing paid features: resume upload/parsing, tailoring, interview prep, alerts (**done**) | M2 |
 | M4 | Admin (owner-only admin), audit log, user management (**done**) | M3 |
 | M5 | Razorpay Test Mode and billing pages (**done**) | M3/M4 |
-| M6 | Per-device extension tokens and 402/403 handling | M2 |
+| M6 | Per-device extension tokens and 402/403 handling (**done**) | M2 |
 | M7 | Security/IDOR tests, regression, build | All |
 | M8 | Production migration, Vercel env, webhook URL, go-live | All |
 
@@ -647,4 +648,65 @@ Full suite: **227 passed / 21 files**. `tsc` clean, `next build` compiled.
 - There is no auto-renewal, cancellation UI, refund flow or credit note; a
   payment is a one-time period.
 - Invoices are internal records, not a tax-compliant invoice series.
-- Extension device tokens remain M6.
+
+## 18. Phase M6 - Per-device extension tokens
+
+The extension no longer relies on the dashboard cookie. Settings now issues a
+revocable token per browser, and the popup sends it as
+`Authorization: Bearer cp_ext_...` to `/api/answers`, `/api/fill` and
+`/api/jobs`.
+
+### Schema (`20261207090714_extension_tokens`)
+
+`ExtensionToken` stores the owner, a device name, a unique SHA-256 hash of the
+token, optional expiry, `lastUsedAt` and `revokedAt`. The raw value is generated
+with 32 random bytes and returned exactly once; it is never written to the
+database, logs or the token list. Ten active tokens per account is the cap.
+
+### Authentication
+
+`requireExtensionUser(request)` in `lib/tenancy.ts`:
+
+- Uses a bearer token when present and resolves it to an active account.
+- Never falls back to the dashboard cookie when a bearer token is present but
+  invalid: a wrong token is a 401 even if the browser has a valid session.
+- Falls back to the normal cookie guard when no bearer token is sent, so the
+  web app and older extension builds keep working.
+- Rejects revoked, expired, malformed and suspended-account tokens.
+
+The token routes themselves are cookie-only, so a device token cannot create
+more tokens. Revoking another account's token returns 404, exactly like an
+unknown id. CORS now allows the `authorization` request header for extension
+origins.
+
+### Dashboard
+
+Settings shows active/revoked devices with created and last-used times. Creating
+a token shows the raw value once with a copy button; revoking takes effect on
+the next request. The extension popup stores the token in
+`chrome.storage.local` beside the dashboard URL and reports 401/403 clearly.
+The plan meter already returns 402 with an upgrade message when a Free limit is
+reached, and the popup surfaces the server's message.
+
+### Tests
+
+`tests/unit/extension-tokens.test.ts` — 13 tests: prefix and entropy, hash-only
+storage, one-time display, per-account listing, active-token cap, valid
+authentication and `lastUsedAt`, cross-user token resolution, malformed/empty/
+revoked/expired/suspended rejection, and revoke ownership.
+
+Live smoke: 22/22 checks covering preflight headers, token creation, list
+hygiene, bearer read/write, cross-user isolation, invalid bearer not falling
+back to a cookie, cookie compatibility, cross-user revoke (IDOR), no token
+minting with a bearer, immediate revocation, expiry, suspension and plaintext
+storage.
+
+Full suite: **240 passed / 22 files**. `tsc` clean, `next build` compiled.
+
+### Pending after M6
+
+- Tokens do not rotate automatically; create a new one and revoke the old.
+- There is no per-token scope (read-only, jobs-only); every token has the same
+  access as its owner.
+- Extension builds before this change still work through the cookie path until
+  they are updated.

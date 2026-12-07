@@ -8,7 +8,7 @@ import {
   readJson,
   withExtensionCors,
 } from '@/lib/http'
-import { requireUser } from '@/lib/tenancy'
+import { requireExtensionUser } from '@/lib/tenancy'
 
 export const dynamic = 'force-dynamic'
 
@@ -31,7 +31,7 @@ export async function POST(request: Request) {
 
 async function recordFill(request: Request) {
   return handle(async () => {
-    const user = await requireUser()
+    const user = await requireExtensionUser(request)
     if (!isAllowedOrigin(request)) return json({ error: 'Bad origin.' }, { status: 403 })
 
     const parsed = schema.safeParse(await readJson(request))

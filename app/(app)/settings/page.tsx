@@ -1,7 +1,9 @@
+import { ExtensionTokens } from '@/components/ExtensionTokens'
 import { SettingsActions } from '@/components/SettingsActions'
 import { PageHead } from '@/components/ui'
 import { activePlan } from '@/lib/billing/usage'
 import { getPrisma } from '@/lib/db'
+import { listExtensionTokens } from '@/lib/extension-tokens'
 import { requirePageUser } from '@/lib/tenancy'
 import { embeddingStatus } from '@/lib/embeddings'
 import { getEnv } from '@/lib/env'
@@ -31,6 +33,8 @@ export default async function SettingsPage() {
       select: { currentPeriodEnd: true },
     }),
   ])
+
+  const tokens = await listExtensionTokens(db, user.id)
 
   return (
     <>
@@ -120,6 +124,8 @@ export default async function SettingsPage() {
             </Link>
           </div>
         </section>
+
+        <ExtensionTokens initial={tokens} />
 
         <SettingsActions />
       </div>

@@ -365,6 +365,7 @@ model User {
   auditActed       AuditLog[]      @relation("AuditActor")
   auditTargeted    AuditLog[]      @relation("AuditTarget")
   checkoutOrders   CheckoutOrder[]
+  extensionTokens  ExtensionToken[]
 }
 
 /// A single-use, short-lived password reset link. Only the hash is stored.
@@ -554,8 +555,26 @@ model Invoice {
   @@index([userId, issuedAt])
 }
 
-/// Append-only record of sensitive account actions.
+/// A revocable credential for one browser extension install.
 ///
+/// The raw token is shown once at creation; only its SHA-256 hash is stored.
+/// Revoking a token never touches the account password or the dashboard session.
+model ExtensionToken {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String    @default("Browser extension")
+  tokenHash  String    @unique
+  lastUsedAt DateTime?
+  expiresAt  DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId, revokedAt])
+  @@index([lastUsedAt])
+}
+
+/// Append-only record of sensitive account actions.
 /// Only ids and a small non-secret summary are stored: never passwords, tokens
 /// or payment secrets. Both user relations use SetNull so deleting an account
 /// keeps the history but removes the link to the person.

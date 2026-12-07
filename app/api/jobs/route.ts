@@ -8,7 +8,7 @@ import {
   sourceFromUrl,
 } from '@/lib/capture'
 import { extensionCors, handle, isAllowedOrigin, json, readJson, withExtensionCors } from '@/lib/http'
-import { requireUser } from '@/lib/tenancy'
+import { requireExtensionUser } from '@/lib/tenancy'
 import { withUsage } from '@/lib/billing/usage'
 import { detectRoleFamily, normalizeLocation } from '@/lib/normalize'
 import { recomputeScores } from '@/lib/scoring-service'
@@ -66,7 +66,7 @@ export async function POST(request: Request) {
 
 async function captureJob(request: Request) {
   return handle(async () => {
-    const user = await requireUser()
+    const user = await requireExtensionUser(request)
     if (!isAllowedOrigin(request)) return json({ error: 'Bad origin.' }, { status: 403 })
 
     const parsed = bodySchema.safeParse(await readJson(request))
