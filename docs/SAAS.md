@@ -809,13 +809,25 @@ apply the remaining seven migrations in this order:
 ```powershell
 $env:DATABASE_URL = "libsql://careerpilot-<org>.turso.io"
 $env:TURSO_AUTH_TOKEN = "<token>"
+npm run db:backup:remote -- --out=backups/before-m8.json
 npm run db:migrate:remote -- --baseline=20261130151332_init
 npm run db:migrate:remote -- --status
 npm run db:billing:seed
 ```
 
+`tenancy_users` rebuilds `Application`, `JobPosting`, `Profile`, `MatchScore`,
+`ResumeVariant`, `SearchProfile`, `AutofillRule`, `EventLog` and `Setting` to
+add the owning `userId`, copying every row first. That is why the JSON backup
+comes before the baseline. It contains customer data, so `backups/` is ignored
+by git and the file should be deleted after verification.
+
 Deploy the app only after `--status` shows no pending migration. A brand-new
 database skips the baseline and applies all eight.
+
+The Turso URL and token in Vercel are stored as sensitive variables, so neither
+`vercel env pull` nor the Vercel API returns their values (the CLI writes
+`[SENSITIVE]`). Copy both from the Turso dashboard when running the migration;
+they cannot be recovered from the Vercel project.
 
 ### Vercel variables
 

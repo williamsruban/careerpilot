@@ -201,6 +201,17 @@ npm run db:migrate:remote -- --status
 npm run db:billing:seed
 ```
 
+Take a logical backup first, because `tenancy_users` rebuilds several tables to
+add the owning `userId`:
+
+```bash
+npm run db:backup:remote                     # writes backups/turso-<timestamp>.json
+npm run db:backup:remote -- --out=backups/before-m8.json
+```
+
+`backups/` is git-ignored and the file contains customer rows. Delete it once
+`--status` and a spot check look right.
+
 Nothing in `--status` may be pending before the Vercel deploy that needs it. A
 brand-new database needs no baseline: `npm run db:migrate:remote` applies all
 eight.

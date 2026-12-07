@@ -13,6 +13,7 @@ npm-debug.log*
 *.tsbuildinfo
 test-results/
 playwright-report/
+backups/
 .vercel/
 .DS_Store
 coverage/

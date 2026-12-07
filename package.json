@@ -21,6 +21,7 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:migrate:remote": "node scripts/migrate-remote.mjs",
+    "db:backup:remote": "node scripts/backup-remote.mjs",
     "db:schema:remote": "node scripts/migrate-remote.mjs",
     "db:generate": "prisma generate",
     "db:seed": "tsx prisma/seed.ts",
