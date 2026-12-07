@@ -220,6 +220,11 @@ Both paths are documented and use only free tiers:
 - **Vercel + Turso** — the same schema through the libSQL adapter. See
   [docs/DEPLOY.md](docs/DEPLOY.md#vercel--turso).
 
+Run `npm run deploy:check` before a production deploy; it lists the required
+Turso, Resend, Razorpay and cron variables without printing their values. The
+go-live sequence, migration order and webhook URL are in
+[docs/SAAS.md](docs/SAAS.md#20-phase-m8---deployment-readiness).
+
 Full local setup, including the extension and CLI: [docs/SETUP.md](docs/SETUP.md).
 
 ## Project layout

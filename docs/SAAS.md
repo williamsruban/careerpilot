@@ -289,7 +289,7 @@ Phase 0 decisions changed the order. The agreed sequence is:
 | M5 | Razorpay Test Mode and billing pages (**done**) | M3/M4 |
 | M6 | Per-device extension tokens and 402/403 handling (**done**) | M2 |
 | M7 | Security/IDOR tests, regression, build (**done**) | All |
-| M8 | Production migration, Vercel env, webhook URL, go-live | All |
+| M8 | Production migration, Vercel env, webhook URL, go-live (**readiness done; credentials pending**) | All |
 
 ## 12. Decisions and open items
 
@@ -752,3 +752,97 @@ Full suite: **251 passed / 23 files**. `tsc` clean, `next build` compiled.
   per-request CSRF token.
 - There is no security header policy (CSP/HSTS) beyond what Vercel sets.
 - Dependency scanning and secret scanning are not wired into CI.
+
+## 20. Phase M8 - Deployment readiness
+
+The code is ready for the Vercel + Turso path, but this workspace has none of
+the production credentials. M8 therefore ships a preflight, an exact migration
+order and a go-live checklist; it does not run a remote migration or deploy.
+
+### Preflight (`npm run deploy:check`)
+
+`scripts/check-deploy.mjs` reads `.env` (or the process environment), prints
+`OK` / `WARN` / `MISS` for each production variable and exits non-zero when a
+required value is absent. It never prints a value and never calls Turso or
+Razorpay. Current local result:
+
+```text
+2 set, 2 warning(s), 10 missing
+```
+
+The missing values are the expected ones: Turso URL/token, `APP_URL`,
+`CRON_SECRET`, Resend, and the three Razorpay Test Mode values.
+
+### Migration order
+
+The production database has only the initial schema. Baseline it once, then
+apply the remaining seven migrations in this order:
+
+```text
+20261130151332_init                     baseline (already applied)
+20261130193208_saas_billing
+20261201011000_tenancy_users
+20261201030000_auth_hardening
+20261202090000_resume_interview_alerts
+20261202124609_admin_audit
+20261207085640_billing_checkout
+20261207090714_extension_tokens
+```
+
+```powershell
+$env:DATABASE_URL = "libsql://careerpilot-<org>.turso.io"
+$env:TURSO_AUTH_TOKEN = "<token>"
+npm run db:migrate:remote -- --baseline=20261130151332_init
+npm run db:migrate:remote -- --status
+npm run db:billing:seed
+```
+
+Deploy the app only after `--status` shows no pending migration. A brand-new
+database skips the baseline and applies all eight.
+
+### Vercel variables
+
+`DATABASE_URL`, `TURSO_AUTH_TOKEN`, `DB_DRIVER=libsql`, `SESSION_SECRET`,
+`APP_PASSPHRASE_HASH`, `APP_URL`, `CRON_SECRET`, `RESEND_API_KEY`, `MAIL_FROM`,
+`REQUIRE_EMAIL_VERIFICATION`, `RAZORPAY_KEY_ID` (`rzp_test_...`),
+`RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `EMBEDDINGS=off`. The pricing
+overrides are optional. None of the Razorpay values may be exposed to the
+browser or the extension; only the checkout response carries the public key id.
+
+### External setup
+
+- **Turso:** create `careerpilot`, copy the `libsql://` URL and a database token.
+- **Resend:** verify a sender, create an API key, set `MAIL_FROM` and
+  `APP_URL=https://careerpilot-bice-sigma.vercel.app`. Set
+  `REQUIRE_EMAIL_VERIFICATION=true` once delivery works.
+- **Razorpay Test Mode:** webhook URL is
+  `https://careerpilot-bice-sigma.vercel.app/api/billing/webhook`, subscribed to
+  `payment.captured`, `order.paid` and `payment.failed`. Use the same value in
+  `RAZORPAY_WEBHOOK_SECRET`.
+- **Vercel Cron:** `vercel.json` already calls `/api/cron/alerts` at 01:00 UTC;
+  set `CRON_SECRET` and Vercel sends it as a bearer token.
+
+### Go-live sequence
+
+1. Fill the env values, then `npm run deploy:check` until it reports no missing
+   value.
+2. Run the baseline migration, `--status`, and `db:billing:seed` against Turso.
+3. Deploy the commit; `vercel-build` runs `prisma generate && next build`.
+4. Register a customer, sign in, capture and score a job.
+5. Run one Test Mode payment and confirm exactly one active subscription, one
+   paid invoice and one `PROCESSED` webhook row.
+6. Create and revoke an extension token; the revoked call must be 401.
+7. Sign in as the passphrase owner, open `/admin`, promote and demote a test
+   account, and confirm the audit rows.
+8. Only after that, swap in live Razorpay keys and remove the Test Mode guard
+   deliberately; it is code, not configuration.
+
+### Not done here, on purpose
+
+- No remote migration ran: `DATABASE_URL` is the local SQLite file and
+  `TURSO_AUTH_TOKEN` is absent.
+- Nothing was deployed or pushed.
+- No Resend or Razorpay account was created; those need the operator's login.
+- The owner account has no email, so it uses the passphrase door and cannot use
+  forgot-password until an email is attached.
+- There is no CI workflow, uptime monitor or backup schedule for Turso.

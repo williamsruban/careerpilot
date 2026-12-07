@@ -183,11 +183,27 @@ npm run db:migrate:remote
 
 The live database was created by the old no-ledger script, so adopt it once.
 `20261130151332_init` is already applied there; baseline it and let the runner
-apply the billing and tenancy migrations:
+apply the remaining seven migrations in order:
+
+```text
+20261130193208_saas_billing
+20261201011000_tenancy_users
+20261201030000_auth_hardening
+20261202090000_resume_interview_alerts
+20261202124609_admin_audit
+20261207085640_billing_checkout
+20261207090714_extension_tokens
+```
 
 ```bash
 npm run db:migrate:remote -- --baseline=20261130151332_init
+npm run db:migrate:remote -- --status
+npm run db:billing:seed
 ```
+
+Nothing in `--status` may be pending before the Vercel deploy that needs it. A
+brand-new database needs no baseline: `npm run db:migrate:remote` applies all
+eight.
 
 Baselining only marks a migration as applied. The runner verifies the expected
 tables and columns exist before writing the ledger row, so a wrong baseline
@@ -252,7 +268,27 @@ Set the environment variables in **Project → Settings → Environment Variable
 | `RESEND_API_KEY` | Resend API key; omit locally to print links to the console |
 | `MAIL_FROM` | a verified sender, e.g. `CareerPilot <hello@yourdomain>` |
 | `REQUIRE_EMAIL_VERIFICATION` | `false`, or `true` once the sender is verified |
+| `CRON_SECRET` | 16+ random characters; `/api/cron/alerts` refuses to run without it in production |
+| `RAZORPAY_KEY_ID` | `rzp_test_...` from Razorpay Test Mode |
+| `RAZORPAY_KEY_SECRET` | Test Mode key secret; server-only |
+| `RAZORPAY_WEBHOOK_SECRET` | the secret set on the Razorpay webhook |
 | `EMBEDDINGS` | `off` (the model is too large for a cold start) |
+
+`npm run deploy:check` prints which of these are missing without revealing any
+value. Add `--no-email` or `--no-billing` while a provider is still unconnected.
+
+The Razorpay webhook URL is:
+
+```text
+https://your-deployment.vercel.app/api/billing/webhook
+```
+
+Subscribe it to `payment.captured`, `order.paid` and `payment.failed`, and put
+the same secret in `RAZORPAY_WEBHOOK_SECRET`. Webhook delivery is idempotent.
+
+Vercel Cron calls `/api/cron/alerts` at 01:00 UTC daily; Vercel sends
+`Authorization: Bearer $CRON_SECRET`. After the bills start, run
+`npm run db:billing:seed` once so the `Plan` rows exist for invoices.
 
 `package.json` already defines `vercel-build` (`prisma generate && next build`),
 which Vercel runs automatically.
@@ -263,10 +299,27 @@ vercel --prod
 
 ### 5. Verify
 
-Open the deployment URL, sign in, add a role. Then confirm in Turso:
+Open the deployment URL and walk the customer path:
+
+1. Register a new account; it lands on `/overview` as `USER`.
+2. Sign out and back in with email and password.
+3. Forgot password sends a Resend link when email is configured; otherwise the
+   link appears in the Vercel function log.
+4. Capture a job, score it, and check `/pricing`.
+5. With Test Mode keys, buy Pro with a Razorpay test card; `/pricing` shows the
+   current period and the webhook log shows one processed event, not two.
+6. In Settings, create an extension token and confirm the popup can read the
+   vault. Revoke it and confirm the next call is 401.
+
+Then the admin path: sign in with the passphrase (the seeded `owner` account)
+and open `/admin`. Promote one test account to `ADMIN`, confirm it can read the
+audit log, then demote it. A customer must be redirected away from `/admin`.
+
+Finally, confirm in Turso:
 
 ```bash
-turso db shell careerpilot "select count(*) from JobPosting;"
+turso db shell careerpilot "select count(*) from _schema_migrations;"
+turso db shell careerpilot "select key, interval from Plan;"
 ```
 
 ### Caveats
@@ -275,14 +328,16 @@ turso db shell careerpilot "select count(*) from JobPosting;"
   to run with `DB_DRIVER=libsql`. Use the extension against the public URL
   (update `API_BASE` in `extension/popup.js` and `host_permissions` in the
   manifest).
-- **Single user.** There is one passphrase and one profile row. Do not hand the
-  URL to a team.
+- **Multi-user.** Registration is open; the first account is the passphrase
+  owner. Customers cannot reach `/admin`. Plan limits are enforced per account,
+  so a shared URL is fine, unlike the earlier single-user build.
+- **Extension tokens.** The popup uses a per-device token, not the dashboard
+  cookie. Users create it under Settings and can revoke it there.
 - **Cold starts.** The first request after idle pays a few hundred ms for the
   function and a Turso round trip.
-- **Login rate limit is in-memory.** On a multi-instance serverless deployment
-  each instance counts separately. That weakens the limiter; the argon2 cost is
-  the real brake. For a strict limiter, put a shared store behind
-  `lib/rate-limit.ts`.
+- **Rate limiting is in the database.** `RateLimitBucket` is shared across
+  serverless instances, unlike the old in-memory limiter. Login still pays the
+  argon2 cost as the real brake.
 
 ---
 
@@ -291,17 +346,26 @@ turso db shell careerpilot "select count(*) from JobPosting;"
 Before either deployment:
 
 ```bash
-npm run verify      # typecheck + unit + e2e
+npm run deploy:check  # production env shape, no values printed
+npm run verify        # typecheck + unit + e2e
 npm run build
+```
+
+After starting a local production build, run the live security smoke:
+
+```bash
+npm run test:security
 ```
 
 After deploying:
 
 1. `GET /login` loads.
-2. A wrong passphrase is rejected; the right one signs you in.
-3. **Jobs → Save and score** adds a row.
-4. **Settings → Download JSON** returns a file.
-5. `curl -I https://your-host` shows HSTS (Caddy path) or Vercel's headers.
+2. A wrong passphrase is rejected; the right one signs you in as the owner.
+3. Registration creates a `USER`; signing in with email works.
+4. **Jobs → Save and score** adds a row, and `/pricing` renders both plans.
+5. **Settings → Download JSON** returns only that account's data.
+6. Settings issues and revokes an extension token.
+7. `curl -I https://your-host` shows HSTS (Caddy path) or Vercel's headers.
 
 ## Rolling back
 

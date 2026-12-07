@@ -25,6 +25,7 @@
     "db:generate": "prisma generate",
     "db:seed": "tsx prisma/seed.ts",
     "db:billing:seed": "tsx scripts/bootstrap-billing.ts",
+    "deploy:check": "node scripts/check-deploy.mjs",
     "vercel-build": "prisma generate && next build",
     "passphrase": "tsx scripts/set-passphrase.ts",
     "assist": "node cli/assist.mjs"
