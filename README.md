@@ -201,7 +201,8 @@ automation, enter it by hand.
 
 ```bash
 npm run typecheck     # TypeScript, strict
-npm test              # 240 unit tests (vitest)
+npm test              # 251 unit tests (vitest)
+npm run test:security # live authz/IDOR smoke against a local production build
 npm run test:e2e      # Playwright against a local fake ATS form
 npm run verify        # all three
 ```

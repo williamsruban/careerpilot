@@ -288,7 +288,7 @@ Phase 0 decisions changed the order. The agreed sequence is:
 | M4 | Admin (owner-only admin), audit log, user management (**done**) | M3 |
 | M5 | Razorpay Test Mode and billing pages (**done**) | M3/M4 |
 | M6 | Per-device extension tokens and 402/403 handling (**done**) | M2 |
-| M7 | Security/IDOR tests, regression, build | All |
+| M7 | Security/IDOR tests, regression, build (**done**) | All |
 | M8 | Production migration, Vercel env, webhook URL, go-live | All |
 
 ## 12. Decisions and open items
@@ -710,3 +710,45 @@ Full suite: **240 passed / 22 files**. `tsc` clean, `next build` compiled.
   access as its owner.
 - Extension builds before this change still work through the cookie path until
   they are updated.
+
+## 19. Phase M7 - Security regression suite
+
+M7 adds two layers on top of the per-phase tests.
+
+### Route guards (`tests/unit/guards.test.ts`, 11 tests)
+
+The session source and Prisma are mocked so the guard rules are asserted
+directly:
+
+- no session, a deleted account, a suspended account and an old
+  `sessionVersion` are rejected;
+- a customer is refused by `requireAdmin`, an admin is accepted;
+- an absent bearer token falls back to the cookie path, while a valid token
+  takes the identity from the token even when another user is signed in;
+- an invalid bearer token is a 401 and never falls back to a valid cookie.
+
+### Live security smoke (`scripts/security-smoke.mjs`, 23 checks)
+
+Run a production build on port 3101 and `npm run test:security`. It registers
+two throwaway accounts and checks:
+
+| Class | Checks |
+| --- | --- |
+| Unauthorized | every private GET is 401 anonymously; profile, settings, checkout and alert mutations are 401 |
+| Privilege escalation | a customer cannot promote themselves or read accounts/audit; registration ignores a supplied role; the role is unchanged after the attempt |
+| IDOR | another account's resume, application, alert and extension token answer 404, and the refused writes leave the rows untouched |
+| Data leakage | export, application lists, alert lists and device-token vault reads contain only the caller's rows; admin payloads carry no password hash, token hash or session version; Alice's wipe leaves Bob's job intact |
+
+The script cleans its accounts and rate-limit buckets in a `finally` block. It
+uses the local SQLite file, so it must not be pointed at production.
+
+Full suite: **251 passed / 23 files**. `tsc` clean, `next build` compiled.
+
+### Pending after M7
+
+- This is a security regression net, not a penetration test or a third-party
+  audit.
+- CSRF is mitigated with an origin check and same-site cookies but there is no
+  per-request CSRF token.
+- There is no security header policy (CSP/HSTS) beyond what Vercel sets.
+- Dependency scanning and secret scanning are not wired into CI.
