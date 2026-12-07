@@ -755,8 +755,9 @@ Full suite: **251 passed / 23 files**. `tsc` clean, `next build` compiled.
 
 ## 20. Phase M8 - Deployment readiness
 
-The code is ready for the Vercel + Turso path, but this workspace has none of
-the production credentials. M8 therefore ships a preflight, an exact migration
+The code is ready for the Vercel + Turso path. The Resend and Razorpay Test
+Mode values were supplied and validated locally; Turso credentials are still
+absent. M8 therefore ships a preflight, a provider check, an exact migration
 order and a go-live checklist; it does not run a remote migration or deploy.
 
 ### Preflight (`npm run deploy:check`)
@@ -764,14 +765,30 @@ order and a go-live checklist; it does not run a remote migration or deploy.
 `scripts/check-deploy.mjs` reads `.env` (or the process environment), prints
 `OK` / `WARN` / `MISS` for each production variable and exits non-zero when a
 required value is absent. It never prints a value and never calls Turso or
-Razorpay. Current local result:
+Razorpay. With the supplied provider keys the local result is:
 
 ```text
-2 set, 2 warning(s), 10 missing
+10 set, 1 warning(s), 3 missing
 ```
 
-The missing values are the expected ones: Turso URL/token, `APP_URL`,
-`CRON_SECRET`, Resend, and the three Razorpay Test Mode values.
+The three remaining values are Turso URL, `DB_DRIVER=libsql` and the Turso
+token. `EMBEDDINGS=off` is the warning for serverless.
+
+### Provider check (`npm run providers:check`)
+
+`scripts/check-providers.mjs` authenticates both providers without creating an
+order, charging a card or sending mail unless `--send-test` is passed.
+
+- Razorpay: authenticated in Test Mode and the server-created order flow was
+  verified end-to-end (`₹199` monthly and `₹1,999` yearly, both `order_...`).
+- Resend: the key is a **sending-only** key, so reading `/domains` returns 401.
+  With `--send-test` it accepted a message to `delivered@resend.dev`, which
+  proves the key works but not that customer delivery works.
+
+**Email caveat:** `MAIL_FROM` currently uses `onboarding@resend.dev`. That sender
+only delivers to the Resend account owner. Verify a domain, set
+`MAIL_FROM` to an address on it, send one real test, then set
+`REQUIRE_EMAIL_VERIFICATION=true`.
 
 ### Migration order
 

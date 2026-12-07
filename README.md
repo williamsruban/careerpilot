@@ -203,6 +203,7 @@ automation, enter it by hand.
 npm run typecheck     # TypeScript, strict
 npm test              # 251 unit tests (vitest)
 npm run test:security # live authz/IDOR smoke against a local production build
+npm run providers:check # validate Resend/Razorpay keys without charging or sending
 npm run test:e2e      # Playwright against a local fake ATS form
 npm run verify        # all three
 ```
@@ -221,8 +222,10 @@ Both paths are documented and use only free tiers:
   [docs/DEPLOY.md](docs/DEPLOY.md#vercel--turso).
 
 Run `npm run deploy:check` before a production deploy; it lists the required
-Turso, Resend, Razorpay and cron variables without printing their values. The
-go-live sequence, migration order and webhook URL are in
+Turso, Resend, Razorpay and cron variables without printing their values. Run
+`npm run providers:check` to confirm the provider keys authenticate without
+creating an order or sending mail. The go-live sequence, migration order and
+webhook URL are in
 [docs/SAAS.md](docs/SAAS.md#20-phase-m8---deployment-readiness).
 
 Full local setup, including the extension and CLI: [docs/SETUP.md](docs/SETUP.md).
