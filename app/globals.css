@@ -315,6 +315,56 @@ a:hover {
   gap: 1rem;
 }
 
+.plan-grid {
+  margin-bottom: 1rem;
+}
+
+.plan-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.plan-card[data-current='true'] {
+  border-color: var(--positive);
+}
+
+.plan-price {
+  font-family: var(--font-display);
+  font-size: var(--step-3);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.plan-price span {
+  font-family: var(--font-body);
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--ink-3);
+}
+
+.plan-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  color: var(--ink-2);
+}
+
+.plan-list li::before {
+  content: '·';
+  color: var(--positive);
+  padding-right: 0.45rem;
+}
+
+.plan-action {
+  margin-top: auto;
+  display: grid;
+  gap: 0.5rem;
+}
+
 .stack {
   display: flex;
   flex-direction: column;

@@ -86,6 +86,13 @@ enum InvoiceStatus {
   REFUNDED
 }
 
+enum CheckoutStatus {
+  CREATED
+  PAID
+  FAILED
+  EXPIRED
+}
+
 /// One profile per user. The pre-tenancy row keeps id "owner".
 ///
 /// `userId` carries @default("owner") only so the additive migration can fill
@@ -357,6 +364,7 @@ model User {
   alerts           Alert[]
   auditActed       AuditLog[]      @relation("AuditActor")
   auditTargeted    AuditLog[]      @relation("AuditTarget")
+  checkoutOrders   CheckoutOrder[]
 }
 
 /// A single-use, short-lived password reset link. Only the hash is stored.
@@ -440,6 +448,32 @@ model Subscription {
   @@index([userId, status])
   @@index([status, currentPeriodEnd])
   @@index([provider, providerSubscriptionId])
+}
+
+/// A one-time Razorpay order created before checkout.
+///
+/// The order id is the join key between the browser, the verify endpoint and
+/// the webhook. It carries the plan and amount computed on the server, so a
+/// client cannot change either. `status` makes activation idempotent.
+model CheckoutOrder {
+  id              String         @id @default(cuid())
+  userId          String
+  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider        String         @default("razorpay")
+  providerOrderId String         @unique
+  receipt         String         @unique
+  planKey         String
+  interval        BillingInterval
+  /// In paise, computed from lib/billing/plans.ts, never from the browser.
+  amount          Int
+  currency        String         @default("INR")
+  status          CheckoutStatus @default(CREATED)
+  paymentId       String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@index([userId, status])
+  @@index([status, createdAt])
 }
 
 model Payment {

@@ -12,6 +12,7 @@ const LINKS = [
   { href: '/interview', label: 'Interview prep', key: 'interview' },
   { href: '/alerts', label: 'Alerts', key: 'alerts' },
   { href: '/insights', label: 'Insights', key: 'insights' },
+  { href: '/pricing', label: 'Plans', key: 'pricing' },
   { href: '/profile', label: 'Profile', key: 'profile' },
   { href: '/vault', label: 'Answer vault', key: 'vault' },
   { href: '/autofill', label: 'Autofill', key: 'autofill' },

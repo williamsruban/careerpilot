@@ -1,9 +1,11 @@
 import { SettingsActions } from '@/components/SettingsActions'
 import { PageHead } from '@/components/ui'
+import { activePlan } from '@/lib/billing/usage'
 import { getPrisma } from '@/lib/db'
 import { requirePageUser } from '@/lib/tenancy'
 import { embeddingStatus } from '@/lib/embeddings'
 import { getEnv } from '@/lib/env'
+import Link from 'next/link'
 import pkg from '@/package.json'
 
 export const dynamic = 'force-dynamic'
@@ -19,6 +21,15 @@ export default async function SettingsPage() {
     db.application.count({ where: { userId: user.id } }),
     db.matchScore.count({ where: { userId: user.id } }),
     db.eventLog.count({ where: { userId: user.id } }),
+  ])
+
+  const [plan, subscription] = await Promise.all([
+    activePlan(db, user.id),
+    db.subscription.findFirst({
+      where: { userId: user.id, status: 'ACTIVE' },
+      orderBy: { createdAt: 'desc' },
+      select: { currentPeriodEnd: true },
+    }),
   ])
 
   return (
@@ -88,6 +99,25 @@ export default async function SettingsPage() {
               <div className="k">Events</div>
               <div className="v">{events}</div>
             </div>
+          </div>
+        </section>
+
+        <section className="panel">
+          <div className="panel-head">
+            <h2>Plan</h2>
+            <span className="chip" data-tone={plan === 'PRO' ? 'go' : 'quiet'}>
+              {plan}
+            </span>
+          </div>
+          <p className="muted">
+            {plan === 'PRO'
+              ? `Pro is active${subscription?.currentPeriodEnd ? ` through ${subscription.currentPeriodEnd.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}` : ''}.`
+              : 'You are on Free. Limits apply per day and per month.'}
+          </p>
+          <div className="actions" style={{ marginTop: '0.75rem' }}>
+            <Link href="/pricing" className="btn secondary">
+              {plan === 'PRO' ? 'Extend or change plan' : 'See plans'}
+            </Link>
           </div>
         </section>
 

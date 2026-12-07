@@ -113,6 +113,11 @@ empty, skip `db:seed`.
   accounts, change a role or status and read the append-only audit log. The
   `owner` account is protected, an admin cannot change their own role/status,
   and suspending an account revokes its sessions immediately.
+- **Billing:** `/pricing` sells Pro monthly or yearly as a one-time Razorpay
+  order. The server computes the amount, verifies the payment signature and
+  checks the order owner before granting Pro; the webhook repeats the same
+  idempotent activation. Only Test Mode keys (`rzp_test_...`) are accepted; live
+  keys are refused until go-live. Paying again extends the current period.
 
 Billing uses Razorpay in Test Mode only. See [docs/SAAS.md](docs/SAAS.md) for
 the phase log, the migration ordering on Turso, and the go-live checklist.
@@ -188,7 +193,7 @@ automation, enter it by hand.
 
 ```bash
 npm run typecheck     # TypeScript, strict
-npm test              # 204 unit tests (vitest)
+npm test              # 227 unit tests (vitest)
 npm run test:e2e      # Playwright against a local fake ATS form
 npm run verify        # all three
 ```

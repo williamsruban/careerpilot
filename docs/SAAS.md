@@ -285,7 +285,7 @@ Phase 0 decisions changed the order. The agreed sequence is:
 | M2 | Auth completion: Resend, verification, reset, status, session version (**done**) | M1 |
 | M3 | Missing paid features: resume upload/parsing, tailoring, interview prep, alerts (**done**) | M2 |
 | M4 | Admin (owner-only admin), audit log, user management (**done**) | M3 |
-| M5 | Razorpay Test Mode and billing pages | M3/M4 |
+| M5 | Razorpay Test Mode and billing pages (**done**) | M3/M4 |
 | M6 | Per-device extension tokens and 402/403 handling | M2 |
 | M7 | Security/IDOR tests, regression, build | All |
 | M8 | Production migration, Vercel env, webhook URL, go-live | All |
@@ -581,3 +581,70 @@ Full suite: **204 passed / 19 files**. `tsc` clean, `next build` compiled.
   and deletion is still the settings wipe flow.
 - There is no admin impersonation and no email to a suspended customer.
 - Billing and per-device extension tokens remain M5 and M6.
+
+## 17. Phase M5 - Razorpay Test Mode
+
+The pricing page is `/pricing` and is linked from the rail and from Settings.
+It renders Free, Pro monthly and Pro yearly cards from `lib/billing/plans.ts`;
+the browser never supplies a price.
+
+### Test Mode only
+
+`lib/billing/razorpay.ts` accepts a key id only when it starts with `rzp_test_`.
+A live key produces a 503 before any request to Razorpay. The key secret and the
+webhook secret stay on the server; checkout returns only the public key id that
+Checkout needs. Prices use integer paise from the catalogue.
+
+### Schema (`20261207085640_billing_checkout`)
+
+`CheckoutOrder` stores the server-side order: user, Razorpay order id, receipt,
+plan, interval, amount, status and the eventual payment id. `providerOrderId`
+and `receipt` are unique. The `CREATED -> PAID` conditional update is what makes
+activation idempotent.
+
+The plan is sold as a one-time order for a period (one month or one year), not a
+silent recurring charge. Paying again extends the current Pro period from its
+end rather than restarting it.
+
+### Flow
+
+1. `POST /api/billing/checkout` requires a session, rate-limits to 10 attempts
+   an hour, looks up the offer by id, creates a Razorpay order with the
+   catalogue amount and inserts a `CheckoutOrder`.
+2. Razorpay Checkout runs in the browser with that order id.
+3. `POST /api/billing/verify` checks the payment signature with the key secret
+   and checks the order belongs to the signed-in user before calling the shared
+   activation.
+4. `POST /api/billing/webhook` verifies `x-razorpay-signature` over the raw body,
+   records the event in `WebhookEvent` (unique provider event id), and calls the
+   same activation. A duplicate delivery is acknowledged without applying twice;
+   a failed delivery returns 500 so Razorpay retries, and the recorded `FAILED`
+   row is retried rather than treated as finished.
+
+Activation creates or extends the Pro `Subscription`, upserts the `Payment`,
+issues one `Invoice` per payment and marks the order paid. The active-plan query
+in `lib/billing/usage.ts` then returns `PRO` for every feature meter.
+
+### Tests
+
+`tests/unit/razorpay.test.ts` — 13 tests: missing/live key refusal, HMAC payment
+signatures, tampering and length, raw webhook signatures, payload extraction and
+event classification, server-side order amount, non-positive amount refusal,
+provider rejection as 502 and no network call when unconfigured.
+
+`tests/unit/billing-checkout.test.ts` — 10 tests: one-time activation grants Pro
+and writes payment/invoice, browser plus webhook idempotency, extending an
+active period, restarting after expiry, yearly duration, unknown/failed orders,
+a payment id that belongs to another account (rolled back), failed-order
+transitions and receipt shape.
+
+Full suite: **227 passed / 21 files**. `tsc` clean, `next build` compiled.
+
+### Pending after M5
+
+- Real Test Mode keys and the webhook URL must be set in Vercel. Without them
+  checkout returns a clear 503 and the pricing page still renders.
+- There is no auto-renewal, cancellation UI, refund flow or credit note; a
+  payment is a one-time period.
+- Invoices are internal records, not a tax-compliant invoice series.
+- Extension device tokens remain M6.
