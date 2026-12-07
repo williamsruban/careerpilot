@@ -355,6 +355,8 @@ model User {
   resumeTailorings ResumeTailoring[]
   interviewPacks   InterviewPack[]
   alerts           Alert[]
+  auditActed       AuditLog[]      @relation("AuditActor")
+  auditTargeted    AuditLog[]      @relation("AuditTarget")
 }
 
 /// A single-use, short-lived password reset link. Only the hash is stored.
@@ -516,4 +518,26 @@ model Invoice {
   createdAt         DateTime      @default(now())
 
   @@index([userId, issuedAt])
+}
+
+/// Append-only record of sensitive account actions.
+///
+/// Only ids and a small non-secret summary are stored: never passwords, tokens
+/// or payment secrets. Both user relations use SetNull so deleting an account
+/// keeps the history but removes the link to the person.
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  actor      User?    @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  targetId   String?
+  target     User?    @relation("AuditTarget", fields: [targetId], references: [id], onDelete: SetNull)
+  /// Stable verb, e.g. "user.status_changed" or "user.role_changed".
+  action     String
+  /// Small JSON summary of the change. No secrets.
+  detailJson String   @default("{}")
+  createdAt  DateTime @default(now())
+
+  @@index([actorId, createdAt])
+  @@index([targetId, createdAt])
+  @@index([action, createdAt])
 }

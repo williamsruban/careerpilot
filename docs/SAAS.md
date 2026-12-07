@@ -284,7 +284,7 @@ Phase 0 decisions changed the order. The agreed sequence is:
 | M1 | Ledger-based Turso runner (**done**) | Reviewed |
 | M2 | Auth completion: Resend, verification, reset, status, session version (**done**) | M1 |
 | M3 | Missing paid features: resume upload/parsing, tailoring, interview prep, alerts (**done**) | M2 |
-| M4 | Admin (owner-only admin), audit log, user management | M3 |
+| M4 | Admin (owner-only admin), audit log, user management (**done**) | M3 |
 | M5 | Razorpay Test Mode and billing pages | M3/M4 |
 | M6 | Per-device extension tokens and 402/403 handling | M2 |
 | M7 | Security/IDOR tests, regression, build | All |
@@ -303,8 +303,9 @@ Phase 0 decisions changed the order. The agreed sequence is:
    the adapter may fall back to a console link when `RESEND_API_KEY` is absent.
 5. **Account status:** `User.status` will be `ACTIVE` / `SUSPENDED` /
    `DEACTIVATED`, enforced in the session guard.
-6. **Admin:** the passphrase owner is the only admin. There is no email-based
-   admin creation path.
+6. **Admin:** the passphrase owner is seeded as `ADMIN`, and M4 adds owner-only
+   account management. An existing admin may promote a customer to `ADMIN`; there
+   is no email-based or self-service admin creation path.
 7. **Extension:** per-device revocable tokens, not the shared dashboard cookie.
 8. **Enumeration:** registration returns 409 for an existing email. Acceptable
    for now; a generic response is the alternative.
@@ -517,4 +518,66 @@ smoke on port 3101: **24/24** checks, including Free 402s and four IDOR attempts
 - Alerts are in-app only. The daily cron refreshes them, but there is no
   email/push transport and no delivery guarantee while the deployment sleeps.
 - Set `CRON_SECRET` in production; without it the cron endpoint returns 503.
-- Billing, admin and extension tokens remain M5, M4 and M6.
+
+## 16. Phase M4 - owner-only administration
+
+M4 adds a single admin surface, `/admin`, available only to accounts whose
+`role` is `ADMIN` in the database. Registration still always creates `USER`;
+there is no endpoint that promotes an account without an existing admin.
+
+### Schema (`20261202124609_admin_audit`)
+
+`AuditLog` is append-only. It stores the actor id, target id, a stable action
+verb and a small JSON summary of the changed fields. Both user relations use
+`onDelete: SetNull`, so deleting an account keeps the history without keeping a
+link to the person. Passwords, session tokens and payment secrets are never
+written to it. This is separate from `EventLog`, which is per-user activity and
+is deleted with the account.
+
+### Guards
+
+- `requireAdmin()` re-reads the account on every API request and rejects a
+  non-admin with 403.
+- `requirePageAdmin()` redirects a signed-in customer to `/overview`, so `/admin`
+  does not advertise itself; the API still returns 403.
+- The admin service re-checks the actor's role inside the transaction that makes
+  the change. A forged or stale session cannot promote anyone.
+- The original `owner` account is immutable through this UI. It is the passphrase
+  door, so suspending or demoting it would lock the operator out.
+- An admin cannot change their own role or status.
+- The last active admin cannot be suspended or demoted.
+- Suspending, deactivating or reactivating bumps `sessionVersion`, so existing
+  sessions are revoked immediately and a reactivated account must sign in again.
+
+### What the page shows
+
+- Counts: accounts, active, suspended, Pro, admins.
+- Each account: name, email, role, status, current plan and period end, job /
+  application / resume counts, last sign-in and creation date.
+- A search box filters the already-loaded list by name, email or id.
+- Role and status selects PATCH one field at a time; no password hash, token or
+  payment value is ever returned.
+- The audit log shows the latest 40 changes with actor, action, target and the
+  changed fields.
+
+APIs: `GET /api/admin/users`, `PATCH /api/admin/users/[id]` (exactly one of
+`status` or `role`), `GET /api/admin/audit`.
+
+### Tests
+
+`tests/unit/admin.test.ts` — 15 tests: a customer actor is rejected, missing
+target is 404, self and owner changes are blocked, suspension bumps the session
+version, reactivation bumps it again, no-op updates write no audit noise,
+promotion and demotion record the actor, unknown roles are rejected, plan
+display honours expiry, filters work, the view never exposes password hashes or
+session versions, corrupt audit JSON is tolerated and audit ordering/limit is
+stable.
+
+Full suite: **204 passed / 19 files**. `tsc` clean, `next build` compiled.
+
+### Pending after M4
+
+- No account creation or deletion from the admin page; customers self-register
+  and deletion is still the settings wipe flow.
+- There is no admin impersonation and no email to a suspended customer.
+- Billing and per-device extension tokens remain M5 and M6.

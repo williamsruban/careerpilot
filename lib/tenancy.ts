@@ -55,3 +55,14 @@ export async function requirePageUser(): Promise<User> {
   if (!user) redirect('/login')
   return user
 }
+
+/**
+ * Page guard for the admin dashboard. A signed-in customer is sent back to the
+ * overview rather than shown an "admin only" shell, so the route does not
+ * advertise itself. The API guard still returns a 403.
+ */
+export async function requirePageAdmin(): Promise<User> {
+  const user = await requirePageUser()
+  if (user.role !== 'ADMIN') redirect('/overview')
+  return user
+}

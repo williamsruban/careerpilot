@@ -109,6 +109,10 @@ empty, skip `db:seed`.
   suggestions are Pro. Alerts are deduplicated, readable and dismissable;
   `/overview` and `/alerts` refresh them, and a daily Vercel Cron hits
   `/api/cron/alerts` with `CRON_SECRET`.
+- **Admin:** accounts with `role=ADMIN` see `/admin`, where they can search
+  accounts, change a role or status and read the append-only audit log. The
+  `owner` account is protected, an admin cannot change their own role/status,
+  and suspending an account revokes its sessions immediately.
 
 Billing uses Razorpay in Test Mode only. See [docs/SAAS.md](docs/SAAS.md) for
 the phase log, the migration ordering on Turso, and the go-live checklist.
@@ -184,7 +188,7 @@ automation, enter it by hand.
 
 ```bash
 npm run typecheck     # TypeScript, strict
-npm test              # 189 unit tests (vitest)
+npm test              # 204 unit tests (vitest)
 npm run test:e2e      # Playwright against a local fake ATS form
 npm run verify        # all three
 ```

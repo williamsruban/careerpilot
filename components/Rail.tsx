@@ -16,20 +16,24 @@ const LINKS = [
   { href: '/vault', label: 'Answer vault', key: 'vault' },
   { href: '/autofill', label: 'Autofill', key: 'autofill' },
   { href: '/settings', label: 'Settings', key: 'settings' },
+  { href: '/admin', label: 'Admin', key: 'admin', adminOnly: true },
 ]
 
 export function Rail({
   counts,
   name,
   initials,
+  isAdmin = false,
 }: {
   counts: Record<string, number | undefined>
   name: string
   initials: string
+  isAdmin?: boolean
 }) {
   const pathname = usePathname()
   const router = useRouter()
   const [busy, setBusy] = useState(false)
+  const links = LINKS.filter((link) => !link.adminOnly || isAdmin)
 
   async function signOut() {
     setBusy(true)
@@ -50,7 +54,7 @@ export function Rail({
 
       <nav aria-label="Main">
         <ul className="nav">
-          {LINKS.map((link) => {
+          {links.map((link) => {
             const active = pathname === link.href || pathname.startsWith(`${link.href}/`)
             const count = counts[link.key]
             return (

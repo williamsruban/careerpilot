@@ -14,7 +14,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const userId = session.sub
 
   const db = await getPrisma()
-  const [profile, jobCount, pipelineCount, dueCount, planEntitlements] = await Promise.all([
+  const [profile, jobCount, pipelineCount, dueCount, planEntitlements, account] = await Promise.all([
     db.profile.findUnique({ where: { userId } }),
     db.jobPosting.count({ where: { userId } }),
     db.application.count({
@@ -25,6 +25,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     }),
     db.application.count({ where: { userId, nextActionAt: { lte: new Date() } } }),
     entitlementsForUser(db, userId),
+    db.user.findUnique({ where: { id: userId }, select: { role: true } }),
   ])
 
   const alertCount = await unreadAlertCount(
@@ -40,6 +41,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <Rail
         name={name}
         initials={initials(name) || 'Y'}
+        isAdmin={account?.role === 'ADMIN'}
         counts={{ jobs: jobCount, pipeline: pipelineCount, overview: dueCount, alerts: alertCount }}
       />
       <main className="main">{children}</main>
