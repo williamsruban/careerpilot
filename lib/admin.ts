@@ -1,6 +1,15 @@
 import type { PrismaClient } from '@/generated/client'
 import { listAudit, recordAudit } from './audit'
 import { HttpError } from './http'
+import {
+  ALL_ROLES,
+  ADMIN_ROLES,
+  canGrantRole,
+  isAccountRole,
+  isAdminRole,
+  isSuperAdmin,
+  type AccountRole,
+} from './roles'
 
 /**
  * Owner-only administration of customer accounts.
@@ -17,15 +26,12 @@ export const OWNER_ID = 'owner'
 export const ACCOUNT_STATUSES = ['ACTIVE', 'SUSPENDED', 'DEACTIVATED'] as const
 export type AccountStatus = (typeof ACCOUNT_STATUSES)[number]
 
-export const ACCOUNT_ROLES = ['USER', 'ADMIN'] as const
-export type AccountRole = (typeof ACCOUNT_ROLES)[number]
+export const ACCOUNT_ROLES = ALL_ROLES
+export { isAccountRole }
+export type { AccountRole }
 
 export function isAccountStatus(value: unknown): value is AccountStatus {
   return typeof value === 'string' && (ACCOUNT_STATUSES as readonly string[]).includes(value)
-}
-
-export function isAccountRole(value: unknown): value is AccountRole {
-  return typeof value === 'string' && (ACCOUNT_ROLES as readonly string[]).includes(value)
 }
 
 const USER_SELECT = {
@@ -170,7 +176,7 @@ export async function adminStats(db: PrismaClient, now = new Date()): Promise<Ad
     db.user.count(),
     db.user.count({ where: { status: 'ACTIVE' } }),
     db.user.count({ where: { status: 'SUSPENDED' } }),
-    db.user.count({ where: { role: 'ADMIN' } }),
+    db.user.count({ where: { role: { in: [...ADMIN_ROLES] } } }),
     db.subscription.count({
       where: {
         status: 'ACTIVE',
@@ -208,21 +214,24 @@ export async function setUserStatus(
   if (!isAccountStatus(status)) throw new HttpError(400, 'Unknown account status.')
 
   return db.$transaction(async (tx) => {
-    const actor = await tx.user.findUnique({ where: { id: actorId }, select: { role: true } })
-    if (!actor || actor.role !== 'ADMIN') throw new HttpError(403, 'Not allowed.')
+    const actor = await tx.user.findUnique({ where: { id: actorId }, select: { id: true, role: true } })
+    if (!actor || !isAdminRole(actor.role)) throw new HttpError(403, 'Not allowed.')
 
     const target = await tx.user.findUnique({
       where: { id: targetId },
       select: { id: true, role: true, status: true },
     })
     if (!target) throw new HttpError(404, 'Account not found.')
+    if (target.role === 'SUPER_ADMIN' && !isSuperAdmin(actor)) {
+      throw new HttpError(403, 'Only a super admin can change a super admin.')
+    }
     if (target.status === status) {
       return loadOne(tx as unknown as PrismaClient, targetId)
     }
 
-    if (target.role === 'ADMIN' && status !== 'ACTIVE') {
+    if (isAdminRole(target.role) && status !== 'ACTIVE') {
       const otherAdmins = await tx.user.count({
-        where: { role: 'ADMIN', status: 'ACTIVE', id: { not: targetId } },
+        where: { role: { in: [...ADMIN_ROLES] }, status: 'ACTIVE', id: { not: targetId } },
       })
       if (otherAdmins === 0) {
         throw new HttpError(409, 'At least one active admin must remain.')
@@ -264,21 +273,27 @@ export async function setUserRole(
   if (!isAccountRole(role)) throw new HttpError(400, 'Unknown role.')
 
   return db.$transaction(async (tx) => {
-    const actor = await tx.user.findUnique({ where: { id: actorId }, select: { role: true } })
-    if (!actor || actor.role !== 'ADMIN') throw new HttpError(403, 'Not allowed.')
+    const actor = await tx.user.findUnique({ where: { id: actorId }, select: { id: true, role: true } })
+    if (!actor || !isAdminRole(actor.role)) throw new HttpError(403, 'Not allowed.')
+    if (!canGrantRole(actor, role)) {
+      throw new HttpError(403, 'Only a super admin can grant that role.')
+    }
 
     const target = await tx.user.findUnique({
       where: { id: targetId },
       select: { id: true, role: true, status: true },
     })
     if (!target) throw new HttpError(404, 'Account not found.')
+    if (target.role === 'SUPER_ADMIN' && !isSuperAdmin(actor)) {
+      throw new HttpError(403, 'Only a super admin can change a super admin.')
+    }
     if (target.role === role) {
       return loadOne(tx as unknown as PrismaClient, targetId)
     }
 
-    if (target.role === 'ADMIN' && role === 'USER' && target.status === 'ACTIVE') {
+    if (isAdminRole(target.role) && role === 'USER' && target.status === 'ACTIVE') {
       const otherAdmins = await tx.user.count({
-        where: { role: 'ADMIN', status: 'ACTIVE', id: { not: targetId } },
+        where: { role: { in: [...ADMIN_ROLES] }, status: 'ACTIVE', id: { not: targetId } },
       })
       if (otherAdmins === 0) {
         throw new HttpError(409, 'At least one active admin must remain.')

@@ -171,7 +171,7 @@ const PROFILE = {
 async function main() {
   await prisma.user.upsert({
     where: { id: 'owner' },
-    create: { id: 'owner', name: PROFILE.fullName, role: 'ADMIN' },
+    create: { id: 'owner', name: PROFILE.fullName, role: 'SUPER_ADMIN' },
     update: { name: PROFILE.fullName },
   })
 

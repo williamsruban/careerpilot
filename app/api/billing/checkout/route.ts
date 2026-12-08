@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { newReceipt } from '@/lib/billing/checkout'
 import { planOffers } from '@/lib/billing/plans'
+import { ensureBaselineVersion, parseEntitlements } from '@/lib/billing/plan-versions'
 import { createRazorpayOrder, razorpayConfig } from '@/lib/billing/razorpay'
 import { getPrisma } from '@/lib/db'
 import { HttpError, handle, isAllowedOrigin, json, readJson } from '@/lib/http'
@@ -35,10 +36,21 @@ export async function POST(request: Request) {
       throw new HttpError(429, 'Too many checkout attempts. Try again later.')
     }
 
+    // The active version is the only price a new order may quote. A subscription
+    // that already paid for a period keeps its own snapshot; a new checkout
+    // deliberately opts into the current price.
+    const plan = await db.plan.findUnique({
+      where: { key_interval: { key: offer.plan, interval: offer.interval } },
+    })
+    const version = plan ? await ensureBaselineVersion(db, plan.id) : null
+    const versionEntitlements = parseEntitlements(version?.entitlementsJson)
+    const amount = version?.amount ?? offer.amount
+    const entitlements = versionEntitlements ?? offer.entitlements
+
     const receipt = newReceipt(user.id)
     const order = await createRazorpayOrder(
       {
-        amount: offer.amount,
+        amount,
         currency: 'INR',
         receipt,
         notes: {
@@ -46,6 +58,7 @@ export async function POST(request: Request) {
           planKey: offer.plan,
           interval: offer.interval,
           offerId: offer.id,
+          planVersionId: version?.id ?? '',
         },
       },
       config,
@@ -58,7 +71,8 @@ export async function POST(request: Request) {
         receipt,
         planKey: offer.plan,
         interval: offer.interval,
-        amount: offer.amount,
+        planVersionId: version?.id ?? null,
+        amount,
         currency: 'INR',
       },
     })

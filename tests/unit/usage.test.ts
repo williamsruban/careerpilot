@@ -56,10 +56,25 @@ const SCHEMA = [
     "updatedAt" DATETIME NOT NULL
   )`,
   `CREATE UNIQUE INDEX "Plan_key_interval_key" ON "Plan"("key", "interval")`,
+  `CREATE TABLE "PlanVersion" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "planId" TEXT NOT NULL,
+    "version" INTEGER NOT NULL,
+    "amount" INTEGER NOT NULL,
+    "currency" TEXT NOT NULL DEFAULT 'INR',
+    "entitlementsJson" TEXT NOT NULL DEFAULT '{}',
+    "active" BOOLEAN NOT NULL DEFAULT true,
+    "note" TEXT,
+    "createdById" TEXT,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE UNIQUE INDEX "PlanVersion_planId_version_key" ON "PlanVersion"("planId", "version")`,
   `CREATE TABLE "Subscription" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "userId" TEXT NOT NULL,
     "planId" TEXT NOT NULL,
+    "planVersionId" TEXT,
+    "amountSnapshot" INTEGER,
     "provider" TEXT NOT NULL DEFAULT 'razorpay',
     "providerSubscriptionId" TEXT,
     "status" TEXT NOT NULL DEFAULT 'PENDING',
@@ -67,6 +82,7 @@ const SCHEMA = [
     "currentPeriodEnd" DATETIME,
     "cancelAtPeriodEnd" BOOLEAN NOT NULL DEFAULT false,
     "cancelledAt" DATETIME,
+    "graceUntil" DATETIME,
     "endedAt" DATETIME,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL

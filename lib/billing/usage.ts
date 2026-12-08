@@ -3,6 +3,7 @@ import type { PrismaClient } from '@/generated/client'
 import { APP_TIME_ZONE } from '@/lib/format'
 import { HttpError } from '@/lib/http'
 import { entitlementsFor, isPlanKey, type Entitlements, type PlanKey } from './plans'
+import { entitlementsForSubscription } from './plan-versions'
 
 /**
  * Metered features and the window each one resets on.
@@ -64,15 +65,21 @@ export async function activePlan(
   const subscription = await db.subscription.findFirst({
     where: {
       userId,
-      status: 'ACTIVE',
-      OR: [{ currentPeriodEnd: null }, { currentPeriodEnd: { gt: now } }],
+      OR: [
+        {
+          status: 'ACTIVE',
+          OR: [{ currentPeriodEnd: null }, { currentPeriodEnd: { gt: now } }],
+        },
+        // A failed renewal keeps the previous entitlements during grace.
+        { status: 'PAST_DUE', graceUntil: { gt: now } },
+      ],
     },
-    include: { plan: true },
+    include: { plan: true, planVersion: true },
     orderBy: { createdAt: 'desc' },
   })
 
   const key = subscription?.plan?.key
-  return isPlanKey(key) ? key : 'FREE'
+  return (isPlanKey(key) ? key : key || 'FREE') as PlanKey
 }
 
 export async function entitlementsForUser(
@@ -80,8 +87,31 @@ export async function entitlementsForUser(
   userId: string,
   now = new Date(),
 ): Promise<{ plan: PlanKey; entitlements: Entitlements }> {
-  const plan = await activePlan(db, userId, now)
-  return { plan, entitlements: entitlementsFor(plan) }
+  const subscription = await db.subscription.findFirst({
+    where: {
+      userId,
+      OR: [
+        {
+          status: 'ACTIVE',
+          OR: [{ currentPeriodEnd: null }, { currentPeriodEnd: { gt: now } }],
+        },
+        { status: 'PAST_DUE', graceUntil: { gt: now } },
+      ],
+    },
+    include: { plan: true, planVersion: true },
+    orderBy: { createdAt: 'desc' },
+  })
+
+  const key = subscription?.plan.key
+  const plan = (isPlanKey(key) ? key : key || 'FREE') as PlanKey
+  if (!subscription) return { plan, entitlements: entitlementsFor('FREE') }
+
+  return {
+    plan,
+    // The version snapshot is authoritative: an admin price/limit change must
+    // never alter a period the customer has already paid for.
+    entitlements: entitlementsForSubscription(subscription.plan.key, subscription.planVersion?.entitlementsJson),
+  }
 }
 
 export interface UsageSnapshot {

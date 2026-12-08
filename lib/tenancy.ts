@@ -3,6 +3,7 @@ import { getPrisma } from './db'
 import { HttpError, currentSession } from './http'
 import { sessionMatchesUser } from './auth'
 import { authenticateExtensionToken } from './extension-tokens'
+import { isAdminRole } from './roles'
 import type { User } from '@/generated/client'
 
 /**
@@ -46,7 +47,16 @@ export async function requireUser(): Promise<User> {
 /** Server-side admin guard. Never rely on hiding a nav link. */
 export async function requireAdmin(): Promise<User> {
   const user = await requireUser()
-  if (user.role !== 'ADMIN') throw new HttpError(403, 'Not allowed.')
+  if (!isAdminRole(user.role)) throw new HttpError(403, 'Not allowed.')
+  return user
+}
+
+/** Plan/pricing administration and role grants beyond ADMIN. */
+export async function requireSuperAdmin(): Promise<User> {
+  const user = await requireUser()
+  if (user.id !== OWNER_ID && user.role !== 'SUPER_ADMIN') {
+    throw new HttpError(403, 'Only a super admin can do that.')
+  }
   return user
 }
 
@@ -83,6 +93,13 @@ export async function requirePageUser(): Promise<User> {
  */
 export async function requirePageAdmin(): Promise<User> {
   const user = await requirePageUser()
-  if (user.role !== 'ADMIN') redirect('/overview')
+  if (!isAdminRole(user.role)) redirect('/overview')
+  return user
+}
+
+/** Page guard for super-admin-only screens (plans, plan versions). */
+export async function requirePageSuperAdmin(): Promise<User> {
+  const user = await requirePageUser()
+  if (user.id !== OWNER_ID && user.role !== 'SUPER_ADMIN') redirect('/overview')
   return user
 }

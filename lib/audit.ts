@@ -1,23 +1,40 @@
 import type { PrismaClient } from '@/generated/client'
 
 /**
- * Append-only audit trail for account administration.
+ * Append-only audit trail for administration.
  *
  * The summary is deliberately small and non-secret: ids, field names, previous
  * and next values. Passwords, tokens and payment credentials never belong here.
  * A failed audit write must not silently disappear, so callers pass the same
  * transaction client used for the change; if the write fails the change rolls
  * back with it.
+ *
+ * `targetId` is only for a user target, because the column is a relation. Plans
+ * and jobs record their id inside `detail` instead; storing a non-user id in the
+ * relation would break the foreign key.
  */
 
 export type AuditAction =
   | 'user.status_changed'
   | 'user.role_changed'
+  | 'plan.created'
+  | 'plan.updated'
+  | 'plan.version_created'
+  | 'plan.active_changed'
+  | 'subscription.cancelled'
+  | 'job.created'
+  | 'job.updated'
+  | 'job.deleted'
+  | 'job.moderated'
+  | 'job.featured_changed'
+  | 'job.verified_changed'
+  | 'job.share_revoked'
 
 export interface AuditInput {
   actorId: string
   action: AuditAction
-  targetId: string
+  /** A user id, or omitted when the target is a plan, job or subscription. */
+  targetId?: string
   detail: Record<string, unknown>
 }
 
@@ -28,7 +45,7 @@ export async function recordAudit(db: Db, input: AuditInput): Promise<void> {
     data: {
       actorId: input.actorId,
       action: input.action,
-      targetId: input.targetId,
+      targetId: input.targetId ?? null,
       detailJson: JSON.stringify(input.detail),
     },
   })

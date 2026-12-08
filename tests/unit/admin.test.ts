@@ -53,6 +53,8 @@ const SCHEMA = [
     "id" TEXT NOT NULL PRIMARY KEY,
     "userId" TEXT NOT NULL,
     "planId" TEXT NOT NULL,
+    "planVersionId" TEXT,
+    "amountSnapshot" INTEGER,
     "provider" TEXT NOT NULL DEFAULT 'razorpay',
     "providerSubscriptionId" TEXT,
     "status" TEXT NOT NULL DEFAULT 'PENDING',
@@ -60,6 +62,7 @@ const SCHEMA = [
     "currentPeriodEnd" DATETIME,
     "cancelAtPeriodEnd" BOOLEAN NOT NULL DEFAULT false,
     "cancelledAt" DATETIME,
+    "graceUntil" DATETIME,
     "endedAt" DATETIME,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL

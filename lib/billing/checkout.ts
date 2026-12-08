@@ -8,6 +8,7 @@ import {
   type BillingInterval,
   type PlanKey,
 } from './plans'
+import { ensureBaselineVersion } from './plan-versions'
 
 /**
  * Server-side activation of a paid order.
@@ -30,7 +31,7 @@ export interface ActivationResult {
   alreadyProcessed: boolean
   orderId: string
   userId: string
-  plan: PlanKey
+  plan: string
   interval: BillingInterval
   subscriptionId: string
   currentPeriodEnd: Date
@@ -100,7 +101,7 @@ export async function activateCheckoutOrder(
         alreadyProcessed: true,
         orderId: order.id,
         userId: order.userId,
-        plan: (isPlanKey(order.planKey) ? order.planKey : 'PRO') as PlanKey,
+        plan: order.planKey,
         interval: order.interval as BillingInterval,
         subscriptionId: subscription.id,
         currentPeriodEnd: subscription.currentPeriodEnd ?? now,
@@ -128,7 +129,7 @@ export async function activateCheckoutOrder(
         alreadyProcessed: true,
         orderId: order.id,
         userId: order.userId,
-        plan: (isPlanKey(order.planKey) ? order.planKey : 'PRO') as PlanKey,
+        plan: order.planKey,
         interval: order.interval as BillingInterval,
         subscriptionId: subscription?.id ?? '',
         currentPeriodEnd: subscription?.currentPeriodEnd ?? now,
@@ -148,6 +149,15 @@ export async function activateCheckoutOrder(
 
     const plan = await ensurePlanRow(tx, planKey, interval)
 
+    // Pin the exact price/limits that were quoted for this order. An admin edit
+    // after checkout must not change what this customer bought.
+    const version = order.planVersionId
+      ? await tx.planVersion.findUnique({ where: { id: order.planVersionId } })
+      : await ensureBaselineVersion(tx as unknown as PrismaClient, plan.id)
+    if (version && version.planId !== plan.id) {
+      throw new HttpError(409, 'This order references an outdated plan version.')
+    }
+
     const running = await tx.subscription.findFirst({
       where: {
         userId: order.userId,
@@ -166,11 +176,14 @@ export async function activateCheckoutOrder(
           where: { id: running.id },
           data: {
             planId: plan.id,
+            planVersionId: version?.id ?? null,
+            amountSnapshot: order.amount,
             status: 'ACTIVE',
             currentPeriodStart: running.currentPeriodStart ?? now,
             currentPeriodEnd: periodEnd,
             cancelAtPeriodEnd: false,
             cancelledAt: null,
+            graceUntil: null,
             endedAt: null,
           },
         })
@@ -178,11 +191,29 @@ export async function activateCheckoutOrder(
           data: {
             userId: order.userId,
             planId: plan.id,
+            planVersionId: version?.id ?? null,
+            amountSnapshot: order.amount,
             status: 'ACTIVE',
             currentPeriodStart: now,
             currentPeriodEnd: periodEnd,
           },
         })
+
+    await tx.subscriptionEvent.create({
+      data: {
+        subscriptionId: subscription.id,
+        userId: order.userId,
+        kind: running ? 'RENEWED' : 'PURCHASED',
+        detailJson: JSON.stringify({
+          planVersion: version?.version ?? null,
+          amount: order.amount,
+          interval,
+          periodEnd: periodEnd.toISOString(),
+          orderId: order.id,
+        }),
+        createdAt: now,
+      },
+    })
 
     const existingPayment = await tx.payment.findUnique({
       where: { providerPaymentId: input.paymentId },

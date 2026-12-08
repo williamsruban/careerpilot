@@ -40,6 +40,7 @@ enum Scorer {
 enum UserRole {
   USER
   ADMIN
+  SUPER_ADMIN
 }
 
 enum UserStatus {
@@ -93,6 +94,39 @@ enum CheckoutStatus {
   EXPIRED
 }
 
+/// Who can see a job outside its owner's account.
+enum JobVisibility {
+  PRIVATE
+  SHARED
+  PUBLIC
+}
+
+/// Where a job row came from. Admin-created platform jobs stay distinguishable
+/// from a customer's own captures and from Apify discovery.
+enum JobOrigin {
+  USER
+  ADMIN
+  APIFY
+}
+
+enum ModerationStatus {
+  APPROVED
+  PENDING
+  REJECTED
+}
+
+enum PermissionStatus {
+  ACTIVE
+  REVOKED
+}
+
+enum AccessRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
 /// One profile per user. The pre-tenancy row keeps id "owner".
 ///
 /// `userId` carries @default("owner") only so the additive migration can fill
@@ -138,6 +172,11 @@ model ResumeVariant {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   name      String
   contentMd String
+  /// Groups the versions of one resume. Older rows have no group and are
+  /// treated as a group of one, keyed by their own id.
+  groupId   String?
+  /// 1-based position inside `groupId`.
+  version   Int      @default(1)
   /// Original upload name, when the variant came from a file.
   sourceFilename String?
   /// Deterministic parse: contact details, sections, skills, warnings.
@@ -148,10 +187,44 @@ model ResumeVariant {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  file         ResumeFile?
+  skills       ResumeSkill[]
   applications Application[]
   tailorings   ResumeTailoring[]
 
   @@index([userId])
+  @@index([userId, groupId])
+}
+
+/// The uploaded bytes of one resume version. Never overwritten: a new upload
+/// creates a new ResumeVariant and a new row here.
+model ResumeFile {
+  id              String        @id @default(cuid())
+  resumeVariantId String        @unique
+  resumeVariant   ResumeVariant @relation(fields: [resumeVariantId], references: [id], onDelete: Cascade)
+  bytes           Bytes
+  mimeType        String
+  byteSize        Int
+  sha256          String
+  createdAt       DateTime      @default(now())
+
+  @@index([sha256])
+}
+
+/// Normalised skills extracted from one resume version. Matching and the
+/// profile editor read these without re-parsing the markdown.
+model ResumeSkill {
+  id              String        @id @default(cuid())
+  resumeVariantId String
+  resumeVariant   ResumeVariant @relation(fields: [resumeVariantId], references: [id], onDelete: Cascade)
+  name            String
+  normalized      String
+  /// parsed | manual
+  source          String        @default("parsed")
+  createdAt       DateTime      @default(now())
+
+  @@unique([resumeVariantId, normalized])
+  @@index([normalized])
 }
 
 /// One deterministic tailoring pass: a resume variant rewritten for a job.
@@ -233,14 +306,31 @@ model JobPosting {
   embedding      Bytes?
   embeddingModel String?
 
-  scores      MatchScore[]
-  application Application?
-  tailorings  ResumeTailoring[]
+  /// PRIVATE is the default for a customer capture. PUBLIC means every
+  /// signed-in customer may discover and save it.
+  visibility       JobVisibility    @default(PRIVATE)
+  origin           JobOrigin        @default(USER)
+  featured         Boolean          @default(false)
+  verified         Boolean          @default(false)
+  moderationStatus ModerationStatus @default(APPROVED)
+  /// Set for a platform job an administrator created.
+  createdByAdminId String?
+  /// Set on the recipient's copy when a shared/public job is saved.
+  sharedFromJobId  String?
+
+  scores         MatchScore[]
+  application    Application?
+  tailorings     ResumeTailoring[]
   interviewPacks InterviewPack[]
+  permissions    JobPermission[]
+  accessRequests JobAccessRequest[]
+  activity       JobActivity[]
 
   @@unique([userId, dedupeKey])
   @@index([userId, roleFamily])
   @@index([userId, capturedAt])
+  @@index([visibility, moderationStatus])
+  @@index([origin, capturedAt])
 }
 
 model MatchScore {
@@ -366,6 +456,11 @@ model User {
   auditTargeted    AuditLog[]      @relation("AuditTarget")
   checkoutOrders   CheckoutOrder[]
   extensionTokens  ExtensionToken[]
+  subscriptionEvents SubscriptionEvent[]
+  notifications    Notification[]
+  jobPermissions   JobPermission[]  @relation("JobPermissionsReceived")
+  jobAccessRequests JobAccessRequest[] @relation("AccessRequester")
+  jobActivity      JobActivity[]
 }
 
 /// A single-use, short-lived password reset link. Only the hash is stored.
@@ -422,8 +517,36 @@ model Plan {
   updatedAt        DateTime        @updatedAt
 
   subscriptions Subscription[]
+  versions      PlanVersion[]
 
   @@unique([key, interval])
+}
+
+/// An immutable price/entitlement snapshot of a plan.
+///
+/// Editing a plan creates a new version. A subscription keeps the version it
+/// bought until it is explicitly moved, so a price change never applies to a
+/// period that has already been paid for.
+model PlanVersion {
+  id               String   @id @default(cuid())
+  planId           String
+  plan             Plan     @relation(fields: [planId], references: [id], onDelete: Cascade)
+  version          Int
+  /// In paise.
+  amount           Int
+  currency         String   @default("INR")
+  entitlementsJson String   @default("{}")
+  /// Only one version per plan is offered to new subscribers.
+  active           Boolean  @default(true)
+  note             String?
+  createdById      String?
+  createdAt        DateTime @default(now())
+
+  subscriptions  Subscription[]
+  checkoutOrders CheckoutOrder[]
+
+  @@unique([planId, version])
+  @@index([planId, active])
 }
 
 model Subscription {
@@ -432,6 +555,12 @@ model Subscription {
   user                   User               @relation(fields: [userId], references: [id], onDelete: Cascade)
   planId                 String
   plan                   Plan               @relation(fields: [planId], references: [id], onDelete: Restrict)
+  /// The price/entitlement snapshot this subscription is entitled to. Null on
+  /// rows created before plan versions existed; those fall back to the plan.
+  planVersionId          String?
+  planVersion            PlanVersion?       @relation(fields: [planVersionId], references: [id], onDelete: SetNull)
+  /// What the customer actually agreed to pay for the current period, paise.
+  amountSnapshot         Int?
   provider               String             @default("razorpay")
   providerSubscriptionId String?            @unique
   status                 SubscriptionStatus @default(PENDING)
@@ -439,16 +568,35 @@ model Subscription {
   currentPeriodEnd       DateTime?
   cancelAtPeriodEnd      Boolean            @default(false)
   cancelledAt            DateTime?
+  /// A failed renewal keeps access until this instant.
+  graceUntil             DateTime?
   endedAt                DateTime?
   createdAt              DateTime           @default(now())
   updatedAt              DateTime           @updatedAt
 
   payments Payment[]
   invoices Invoice[]
+  events   SubscriptionEvent[]
 
   @@index([userId, status])
   @@index([status, currentPeriodEnd])
   @@index([provider, providerSubscriptionId])
+  @@index([planVersionId])
+}
+
+/// Append-only billing timeline: created, renewed, cancelled, grace, expired.
+model SubscriptionEvent {
+  id             String       @id @default(cuid())
+  subscriptionId String
+  subscription   Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind           String
+  detailJson     String       @default("{}")
+  createdAt      DateTime     @default(now())
+
+  @@index([subscriptionId, createdAt])
+  @@index([userId, createdAt])
 }
 
 /// A one-time Razorpay order created before checkout.
@@ -465,7 +613,10 @@ model CheckoutOrder {
   receipt         String         @unique
   planKey         String
   interval        BillingInterval
-  /// In paise, computed from lib/billing/plans.ts, never from the browser.
+  /// Version whose price and entitlements were quoted when the order was made.
+  planVersionId   String?
+  planVersion     PlanVersion?   @relation(fields: [planVersionId], references: [id], onDelete: SetNull)
+  /// In paise, computed from the plan version, never from the browser.
   amount          Int
   currency        String         @default("INR")
   status          CheckoutStatus @default(CREATED)
@@ -574,6 +725,79 @@ model ExtensionToken {
   @@index([lastUsedAt])
 }
 
+/// Access granted to one user for one job. The owner can revoke it; revoking
+/// does not delete the recipient's saved copy.
+model JobPermission {
+  id           String           @id @default(cuid())
+  jobId        String
+  job          JobPosting       @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  ownerId      String
+  granteeId    String
+  grantee      User             @relation("JobPermissionsReceived", fields: [granteeId], references: [id], onDelete: Cascade)
+  grantedById  String
+  status       PermissionStatus @default(ACTIVE)
+  note         String?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  @@unique([jobId, granteeId])
+  @@index([granteeId, status])
+  @@index([ownerId])
+}
+
+/// A request to see a shared/private job. Only the owner can approve it, and
+/// approval creates a JobPermission.
+model JobAccessRequest {
+  id          String              @id @default(cuid())
+  jobId       String
+  job         JobPosting          @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  requesterId String
+  requester   User                @relation("AccessRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  ownerId     String
+  status      AccessRequestStatus @default(PENDING)
+  message     String?
+  decidedById String?
+  decidedAt   DateTime?
+  createdAt   DateTime            @default(now())
+
+  @@index([jobId, status])
+  @@index([ownerId, status])
+  @@index([requesterId, createdAt])
+}
+
+/// Sharing timeline for one job: shared, revoked, requested, approved, edited.
+model JobActivity {
+  id         String     @id @default(cuid())
+  jobId      String
+  job        JobPosting @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  actorId    String?
+  actor      User?      @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  kind       String
+  detailJson String     @default("{}")
+  createdAt  DateTime   @default(now())
+
+  @@index([jobId, createdAt])
+  @@index([kind, createdAt])
+}
+
+/// In-app notification. dedupeKey makes a notice idempotent, so re-running a
+/// job or a billing sweep never duplicates the same message.
+model Notification {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind       String
+  title      String
+  body       String    @default("")
+  href       String?
+  dedupeKey  String?
+  readAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, readAt, createdAt])
+}
+
 /// Append-only record of sensitive account actions.
 /// Only ids and a small non-secret summary are stored: never passwords, tokens
 /// or payment secrets. Both user relations use SetNull so deleting an account
@@ -594,3 +818,4 @@ model AuditLog {
   @@index([targetId, createdAt])
   @@index([action, createdAt])
 }
+
