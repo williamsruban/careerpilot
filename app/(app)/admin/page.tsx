@@ -1,8 +1,10 @@
+import { AdminNav } from '@/components/AdminNav'
 import { AdminUsers } from '@/components/AdminUsers'
 import { PageHead } from '@/components/ui'
 import { adminStats, listAdminUsers } from '@/lib/admin'
 import { listAudit } from '@/lib/audit'
 import { getPrisma } from '@/lib/db'
+import { isSuperAdmin } from '@/lib/roles'
 import { requirePageAdmin } from '@/lib/tenancy'
 
 export const dynamic = 'force-dynamic'
@@ -15,6 +17,15 @@ function when(iso: string): string {
     hour: '2-digit',
     minute: '2-digit',
   })
+}
+
+function targetLine(entry: { target: { name: string; email: string | null; id: string } | null; detail: Record<string, unknown> }): string {
+  if (entry.target) return entry.target.name || entry.target.email || entry.target.id
+  for (const key of ['jobId', 'planId', 'subscriptionId'] as const) {
+    const value = entry.detail[key]
+    if (typeof value === 'string' && value) return `${key.replace(/Id$/, '')} ${value}`
+  }
+  return 'system'
 }
 
 function detailLine(detail: Record<string, unknown>): string {
@@ -36,9 +47,10 @@ export default async function AdminPage() {
 
   return (
     <>
+      <AdminNav current="/admin" superAdmin={isSuperAdmin(admin)} />
       <PageHead
-        kicker="Owner only"
-        title="Administration"
+        kicker="Administration"
+        title="Overview"
         sub={`Signed in as ${admin.name || admin.id}. Account changes take effect immediately.`}
       />
 
@@ -95,7 +107,7 @@ export default async function AdminPage() {
                     <td>
                       <code>{entry.action}</code>
                     </td>
-                    <td>{entry.target?.name || entry.target?.email || entry.target?.id || 'removed'}</td>
+                    <td>{targetLine(entry)}</td>
                     <td className="muted small">{detailLine(entry.detail)}</td>
                   </tr>
                 ))}

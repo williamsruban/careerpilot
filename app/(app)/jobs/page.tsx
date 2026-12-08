@@ -52,7 +52,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
     <>
       <PageHead
         kicker={`${filtered.length} of ${jobs.length} roles`}
-        title="Jobs"
+        title="My jobs"
         sub="Capture once, then let the matcher rank it against your three searches. Nothing here is scraped."
       >
         <RescoreButton />
