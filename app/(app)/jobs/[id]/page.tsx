@@ -1,12 +1,14 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { JobActions } from '@/components/JobActions'
+import { JobSharePanel } from '@/components/JobSharePanel'
 import { TailorPanel } from '@/components/TailorPanel'
 import { RoleChip, ScoreBadge, StatusChip } from '@/components/ui'
 import { entitlementsForUser, getUsage } from '@/lib/billing/usage'
 import { getPrisma } from '@/lib/db'
 import { requirePageUser } from '@/lib/tenancy'
 import { relativeDays, shortDate } from '@/lib/format'
+import { listAccessRequests, listSharedByUser } from '@/lib/jobs/sharing'
 import { bestScore, scoreJob } from '@/lib/match'
 import { type RoleFamily } from '@/lib/normalize'
 
@@ -24,7 +26,7 @@ export default async function JobDetailPage({ params }: { params: Promise<{ id: 
 
   if (!job) notFound()
 
-  const [{ plan }, tailoringUsage, resumes] = await Promise.all([
+  const [{ plan }, tailoringUsage, resumes, shareRows, requestRows] = await Promise.all([
     entitlementsForUser(db, user.id),
     getUsage(db, user.id, 'resume_tailoring'),
     db.resumeVariant.findMany({
@@ -32,7 +34,26 @@ export default async function JobDetailPage({ params }: { params: Promise<{ id: 
       select: { id: true, name: true, isDefault: true },
       orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
     }),
+    listSharedByUser(db, user.id),
+    listAccessRequests(db, user.id),
   ])
+
+  const shares = shareRows
+    .filter((share) => share.job.id === job.id)
+    .map((share) => ({
+      id: share.id,
+      grantee: share.grantee,
+      status: share.status,
+      note: share.note,
+    }))
+  const requests = requestRows
+    .filter((request) => request.job.id === job.id)
+    .map((request) => ({
+      id: request.id,
+      requester: request.requester,
+      message: request.message,
+      status: request.status,
+    }))
 
   const best = bestScore(job.scores)
   const reasons = best ? (JSON.parse(best.reasonsJson || '[]') as string[]) : []
@@ -136,6 +157,14 @@ export default async function JobDetailPage({ params }: { params: Promise<{ id: 
               letter={job.application?.coverLetterMd ?? null}
             />
           </section>
+
+          <JobSharePanel
+            jobId={job.id}
+            visibility={job.visibility}
+            moderationStatus={job.moderationStatus}
+            shares={shares}
+            requests={requests}
+          />
 
           <section className="panel">
             <div className="panel-head">
