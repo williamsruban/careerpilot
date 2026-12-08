@@ -5,6 +5,7 @@ import { entitlementsForUser } from '@/lib/billing/usage'
 import { getPrisma } from '@/lib/db'
 import { currentSession } from '@/lib/http'
 import { initials } from '@/lib/format'
+import { isAdminRole } from '@/lib/roles'
 
 export const dynamic = 'force-dynamic'
 
@@ -41,7 +42,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <Rail
         name={name}
         initials={initials(name) || 'Y'}
-        isAdmin={account?.role === 'ADMIN'}
+        isAdmin={isAdminRole(account?.role)}
         counts={{ jobs: jobCount, pipeline: pipelineCount, overview: dueCount, alerts: alertCount }}
       />
       <main className="main">{children}</main>

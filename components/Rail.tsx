@@ -4,20 +4,25 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useState } from 'react'
 
-const LINKS = [
+const PRIMARY = [
   { href: '/overview', label: 'Overview', key: 'overview' },
-  { href: '/jobs', label: 'Jobs', key: 'jobs' },
-  { href: '/pipeline', label: 'Pipeline', key: 'pipeline' },
-  { href: '/resumes', label: 'Resumes', key: 'resumes' },
+  { href: '/resumes', label: 'My Resume', key: 'resumes' },
+  { href: '/profile', label: 'My Profile', key: 'profile' },
+  { href: '/jobs/discover', label: 'Discover Jobs', key: 'discover' },
+  { href: '/matches', label: 'Job Matches', key: 'matches' },
+  { href: '/jobs/shared', label: 'Shared Jobs', key: 'shared' },
+  { href: '/jobs', label: 'My Jobs', key: 'jobs' },
+  { href: '/pipeline', label: 'Applications', key: 'pipeline' },
+  { href: '/subscription', label: 'Subscription', key: 'subscription' },
+  { href: '/settings', label: 'Settings', key: 'settings' },
+]
+
+const TOOLS = [
   { href: '/interview', label: 'Interview prep', key: 'interview' },
   { href: '/alerts', label: 'Alerts', key: 'alerts' },
   { href: '/insights', label: 'Insights', key: 'insights' },
-  { href: '/pricing', label: 'Plans', key: 'pricing' },
-  { href: '/profile', label: 'Profile', key: 'profile' },
   { href: '/vault', label: 'Answer vault', key: 'vault' },
   { href: '/autofill', label: 'Autofill', key: 'autofill' },
-  { href: '/settings', label: 'Settings', key: 'settings' },
-  { href: '/admin', label: 'Admin', key: 'admin', adminOnly: true },
 ]
 
 export function Rail({
@@ -34,7 +39,25 @@ export function Rail({
   const pathname = usePathname()
   const router = useRouter()
   const [busy, setBusy] = useState(false)
-  const links = LINKS.filter((link) => !link.adminOnly || isAdmin)
+
+  function renderLinks(links: typeof PRIMARY) {
+    return links.map((link) => {
+      // /jobs must not light up while a more specific /jobs/* page is open.
+      const active =
+        link.href === '/jobs'
+          ? pathname === '/jobs' || /^\/jobs\/[^/]+$/.test(pathname)
+          : pathname === link.href || pathname.startsWith(`${link.href}/`)
+      const count = counts[link.key]
+      return (
+        <li key={link.href}>
+          <Link href={link.href} aria-current={active ? 'page' : undefined}>
+            {link.label}
+            {count !== undefined && count > 0 ? <span className="count">{count}</span> : null}
+          </Link>
+        </li>
+      )
+    })
+  }
 
   async function signOut() {
     setBusy(true)
@@ -54,21 +77,25 @@ export function Rail({
       </Link>
 
       <nav aria-label="Main">
-        <ul className="nav">
-          {links.map((link) => {
-            const active = pathname === link.href || pathname.startsWith(`${link.href}/`)
-            const count = counts[link.key]
-            return (
-              <li key={link.href}>
-                <Link href={link.href} aria-current={active ? 'page' : undefined}>
-                  {link.label}
-                  {count !== undefined && count > 0 ? <span className="count">{count}</span> : null}
-                </Link>
-              </li>
-            )
-          })}
-        </ul>
+        <ul className="nav">{renderLinks(PRIMARY)}</ul>
       </nav>
+
+      <nav aria-label="Tools" className="rail-tools">
+        <p className="rail-label">Tools</p>
+        <ul className="nav">{renderLinks(TOOLS)}</ul>
+      </nav>
+
+      {isAdmin ? (
+        <nav aria-label="Administration">
+          <ul className="nav">
+            <li>
+              <Link href="/admin" aria-current={pathname.startsWith('/admin') ? 'page' : undefined}>
+                Admin
+              </Link>
+            </li>
+          </ul>
+        </nav>
+      ) : null}
 
       <div className="rail-foot">
         <div className="who">
