@@ -1,13 +1,8 @@
 import { UpgradeButton } from '@/components/UpgradeButton'
 import { PageHead } from '@/components/ui'
 import { activePlan } from '@/lib/billing/usage'
-import {
-  annualSavingPercent,
-  formatInr,
-  planOffers,
-  type Entitlements,
-  type PlanOffer,
-} from '@/lib/billing/plans'
+import { formatInr, type Entitlements } from '@/lib/billing/plans'
+import { publicPlanOffers, type PublicOffer } from '@/lib/billing/plan-versions'
 import { razorpayConfig } from '@/lib/billing/razorpay'
 import { getPrisma } from '@/lib/db'
 import { requirePageUser } from '@/lib/tenancy'
@@ -32,12 +27,12 @@ function OfferCard({
   periodEnd,
   saving,
 }: {
-  offer: PlanOffer
+  offer: PublicOffer
   current: boolean
   periodEnd: string | null
   saving: number
 }) {
-  const pro = offer.plan === 'PRO'
+  const pro = offer.planKey === 'PRO'
   return (
     <article className="panel plan-card" data-current={current ? 'true' : undefined}>
       <div className="panel-head">
@@ -60,18 +55,20 @@ function OfferCard({
         ))}
       </ul>
 
-      {offer.plan === 'FREE' ? (
+      {offer.planKey === 'FREE' ? (
         <p className="muted small">{current ? 'You are on Free.' : 'Included with every account.'}</p>
-      ) : (
+      ) : offer.planVersionId ? (
         <div className="plan-action">
           <UpgradeButton
-            offerId={offer.id as 'PRO_MONTHLY' | 'PRO_YEARLY'}
+            planVersionId={offer.planVersionId}
             label={current ? 'Extend Pro' : pro ? `Choose ${offer.interval === 'YEAR' ? 'yearly' : 'monthly'}` : 'Choose'}
           />
           {current && periodEnd ? (
             <p className="muted small">Paid through {periodEnd}.</p>
           ) : null}
         </div>
+      ) : (
+        <p className="note warn small">Checkout opens after the plan catalogue is seeded.</p>
       )}
     </article>
   )
@@ -80,14 +77,19 @@ function OfferCard({
 export default async function PricingPage() {
   const user = await requirePageUser()
   const db = await getPrisma()
-  const [plan, subscription] = await Promise.all([
+  const [plan, subscription, offers] = await Promise.all([
     activePlan(db, user.id),
     db.subscription.findFirst({
       where: { userId: user.id, status: 'ACTIVE' },
       orderBy: { createdAt: 'desc' },
       select: { currentPeriodEnd: true },
     }),
+    publicPlanOffers(db),
   ])
+
+  const monthly = offers.find((offer) => offer.planKey === 'PRO' && offer.interval === 'MONTH')?.amount
+  const yearly = offers.find((offer) => offer.planKey === 'PRO' && offer.interval === 'YEAR')?.amount
+  const saving = monthly && yearly ? Math.max(0, Math.round((1 - yearly / (monthly * 12)) * 100)) : 0
 
   const config = razorpayConfig()
   const periodEnd = subscription?.currentPeriodEnd
@@ -114,13 +116,13 @@ export default async function PricingPage() {
       ) : null}
 
       <div className="grid-3 plan-grid">
-        {planOffers().map((offer) => (
+        {offers.map((offer) => (
           <OfferCard
             key={offer.id}
             offer={offer}
-            current={offer.plan === plan}
-            periodEnd={offer.plan === 'PRO' ? periodEnd : null}
-            saving={annualSavingPercent()}
+            current={offer.planKey === plan}
+            periodEnd={offer.planKey === 'PRO' ? periodEnd : null}
+            saving={saving}
           />
         ))}
       </div>

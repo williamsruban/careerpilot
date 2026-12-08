@@ -7,6 +7,7 @@ import { PrismaClient } from '@/generated/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { entitlementsFor } from '@/lib/billing/plans'
 import {
+  activeVersion,
   createPlanVersion,
   ensureBaselineVersion,
   entitlementsForSubscription,
@@ -218,6 +219,17 @@ describe('plan versions', () => {
       }),
     ).rejects.toThrow()
     expect(await db.planVersion.count({ where: { planId } })).toBe(before)
+  })
+
+  it('quotes only the active version for a new checkout', async () => {
+    const active = await activeVersion(db, planId)
+    expect(active?.version).toBe(2)
+    expect(active?.amount).toBe(24_900)
+
+    const versions = await db.planVersion.findMany({ where: { planId }, orderBy: { version: 'asc' } })
+    await db.planVersion.update({ where: { id: versions[1].id }, data: { active: false } })
+    expect(await activeVersion(db, planId)).toBeNull()
+    await db.planVersion.update({ where: { id: versions[1].id }, data: { active: true } })
   })
 
   it('lists only the active paid version as a public offer', async () => {

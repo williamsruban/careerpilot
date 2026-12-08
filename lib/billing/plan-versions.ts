@@ -90,6 +90,17 @@ export async function latestVersion(
   })
 }
 
+/** The only version a new checkout may quote. */
+export async function activeVersion(
+  db: Db,
+  planId: string,
+): Promise<PlanVersionRow | null> {
+  return db.planVersion.findFirst({
+    where: { planId, active: true },
+    orderBy: { version: 'desc' },
+  })
+}
+
 /**
  * Bootstrap helper: creates version 1 from the catalogue price when a plan has
  * no versions yet. Re-running it never creates a duplicate and never changes an

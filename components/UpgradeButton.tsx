@@ -45,11 +45,11 @@ function loadCheckoutScript(): Promise<boolean> {
 }
 
 export function UpgradeButton({
-  offerId,
+  planVersionId,
   label,
   tone = 'accent',
 }: {
-  offerId: 'PRO_MONTHLY' | 'PRO_YEARLY'
+  planVersionId: string
   label: string
   tone?: 'accent' | 'secondary'
 }) {
@@ -65,7 +65,7 @@ export function UpgradeButton({
       const response = await fetch('/api/billing/checkout', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ offerId }),
+        body: JSON.stringify({ planVersionId }),
       })
       const data = (await response.json().catch(() => ({}))) as Partial<CheckoutResponse> & {
         error?: string
