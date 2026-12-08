@@ -2,10 +2,12 @@ import { z } from 'zod'
 import { getPrisma } from '@/lib/db'
 import { handle, isAllowedOrigin, json, readJson } from '@/lib/http'
 import {
+  activateResumeVersion,
   deleteResumeVariant,
   summarizeVariant,
   updateResumeVariant,
 } from '@/lib/resume/service'
+import { recomputeAll } from '@/lib/scoring-service'
 import { requireUser } from '@/lib/tenancy'
 
 export const dynamic = 'force-dynamic'
@@ -15,9 +17,16 @@ const patchSchema = z
     name: z.string().trim().min(2).max(120).optional(),
     content: z.string().min(40).optional(),
     isDefault: z.boolean().optional(),
+    activate: z.boolean().optional(),
+    skills: z.array(z.string().trim().min(1).max(60)).max(100).optional(),
   })
   .refine(
-    (value) => value.name !== undefined || value.content !== undefined || value.isDefault !== undefined,
+    (value) =>
+      value.name !== undefined ||
+      value.content !== undefined ||
+      value.isDefault !== undefined ||
+      value.activate !== undefined ||
+      value.skills !== undefined,
     { message: 'Nothing to change.' },
   )
 
@@ -49,8 +58,19 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
 
     const db = await getPrisma()
-    const variant = await updateResumeVariant(db, user.id, id, parsed.data)
-    return json({ ok: true, resume: summarizeVariant(variant) })
+    const { activate, ...changes } = parsed.data
+    let variant = await updateResumeVariant(db, user.id, id, changes)
+
+    let rescored: number | null = null
+    if (activate === true && !variant.isDefault) {
+      variant = await activateResumeVersion(db, user.id, id)
+    }
+    if (activate === true) {
+      // Jobs are scored against the profile; refresh them after an activation.
+      rescored = await recomputeAll(db, user.id)
+    }
+
+    return json({ ok: true, resume: summarizeVariant(variant), rescored })
   })
 }
 

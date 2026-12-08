@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { unlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,8 +8,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { entitlementsFor } from '@/lib/billing/plans'
 import { HttpError } from '@/lib/http'
 import {
+  activateResumeVersion,
+  applyResumeToProfile,
   createResumeVariant,
   deleteResumeVariant,
+  groupResumes,
+  listResumeSkills,
+  resumeFileBytes,
   updateResumeVariant,
 } from '@/lib/resume/service'
 
@@ -44,6 +49,8 @@ const SCHEMA = [
     "userId" TEXT NOT NULL DEFAULT 'owner',
     "name" TEXT NOT NULL,
     "contentMd" TEXT NOT NULL,
+    "groupId" TEXT,
+    "version" INTEGER NOT NULL DEFAULT 1,
     "sourceFilename" TEXT,
     "parsedJson" TEXT NOT NULL DEFAULT '{}',
     "tagsJson" TEXT NOT NULL DEFAULT '[]',
@@ -51,6 +58,39 @@ const SCHEMA = [
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL
   )`,
+  `CREATE TABLE "ResumeFile" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "resumeVariantId" TEXT NOT NULL,
+    "bytes" BLOB NOT NULL,
+    "mimeType" TEXT NOT NULL,
+    "byteSize" INTEGER NOT NULL,
+    "sha256" TEXT NOT NULL,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE UNIQUE INDEX "ResumeFile_resumeVariantId_key" ON "ResumeFile"("resumeVariantId")`,
+  `CREATE TABLE "ResumeSkill" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "resumeVariantId" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "normalized" TEXT NOT NULL,
+    "source" TEXT NOT NULL DEFAULT 'parsed',
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE UNIQUE INDEX "ResumeSkill_resumeVariantId_normalized_key" ON "ResumeSkill"("resumeVariantId", "normalized")`,
+  `CREATE TABLE "Profile" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "userId" TEXT NOT NULL,
+    "fullName" TEXT NOT NULL DEFAULT '',
+    "email" TEXT NOT NULL DEFAULT '',
+    "phone" TEXT NOT NULL DEFAULT '',
+    "city" TEXT NOT NULL DEFAULT 'Chennai',
+    "headline" TEXT NOT NULL DEFAULT '',
+    "summary" TEXT NOT NULL DEFAULT '',
+    "linksJson" TEXT NOT NULL DEFAULT '{}',
+    "answersJson" TEXT NOT NULL DEFAULT '{}',
+    "updatedAt" DATETIME NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX "Profile_userId_key" ON "Profile"("userId")`,
 ]
 
 const RESUME = `Asha Menon
@@ -78,6 +118,9 @@ beforeAll(async () => {
 })
 
 beforeEach(async () => {
+  await db.resumeSkill.deleteMany()
+  await db.resumeFile.deleteMany()
+  await db.profile.deleteMany()
   await db.resumeVariant.deleteMany()
   await db.user.deleteMany()
 })
@@ -231,5 +274,112 @@ describe('resume ownership', () => {
 
     const bob = await createResumeVariant(db, 'bob-3', 'FREE', FREE, { name: 'Bob', content: RESUME })
     expect(bob.isDefault).toBe(true)
+  })
+})
+
+describe('resume versions', () => {
+  it('appends a version inside one theme without consuming another profile slot', async () => {
+    await createUser('versioner')
+    const first = await createResumeVariant(db, 'versioner', 'FREE', FREE, {
+      name: 'Full stack',
+      content: RESUME,
+      isDefault: true,
+    })
+
+    const second = await createResumeVariant(db, 'versioner', 'FREE', FREE, {
+      name: 'Full stack',
+      content: `${RESUME}\n\nProjects\nBuilt a billing portal.`,
+      groupId: first.groupId,
+    })
+
+    expect(second.groupId).toBe(first.groupId)
+    expect(second.version).toBe(2)
+
+    const variants = await db.resumeVariant.findMany({ where: { userId: 'versioner' } })
+    const groups = groupResumes(variants)
+    expect(groups).toHaveLength(1)
+    expect(groups[0].versions.map((version) => version.version)).toEqual([2, 1])
+
+    // Free still allows only one theme; adding a different theme is rejected.
+    await expect(
+      createResumeVariant(db, 'versioner', 'FREE', FREE, { name: 'Another', content: RESUME }),
+    ).rejects.toMatchObject({ status: 402 })
+  })
+
+  it('stores extracted skills and mirrors them when edited manually', async () => {
+    await createUser('skills')
+    const variant = await createResumeVariant(db, 'skills', 'FREE', FREE, {
+      name: 'Skills',
+      content: RESUME,
+    })
+
+    const parsed = await listResumeSkills(db, 'skills', variant.id)
+    expect(parsed.map((skill) => skill.name)).toEqual(expect.arrayContaining(['React', 'Node.js']))
+
+    await updateResumeVariant(db, 'skills', variant.id, { skills: ['GraphQL', 'Kubernetes'] })
+    const all = await listResumeSkills(db, 'skills', variant.id)
+    const manual = all.filter((skill) => skill.source === 'manual').map((skill) => skill.name)
+    expect(manual).toEqual(expect.arrayContaining(['GraphQL', 'Kubernetes']))
+  })
+
+  it('keeps the uploaded bytes for a version and downloads them by owner only', async () => {
+    await createUser('file-owner')
+    await createUser('file-thief')
+    const bytes = new TextEncoder().encode('a fake pdf')
+    const variant = await createResumeVariant(db, 'file-owner', 'FREE', FREE, {
+      name: 'Fake PDF',
+      content: RESUME,
+      sourceFilename: 'cv.pdf',
+      file: {
+        bytes,
+        mimeType: 'application/pdf',
+        sha256: createHash('sha256').update(bytes).digest('hex'),
+      },
+    })
+
+    const stored = await resumeFileBytes(db, 'file-owner', variant.id)
+    expect(stored?.mimeType).toBe('application/pdf')
+    expect(new TextDecoder().decode(stored?.bytes)).toBe('a fake pdf')
+
+    await expect(resumeFileBytes(db, 'file-thief', variant.id)).rejects.toMatchObject({ status: 404 })
+  })
+
+  it('activates one version at a time', async () => {
+    await createUser('activator')
+    const first = await createResumeVariant(db, 'activator', 'FREE', FREE, {
+      name: 'Mine',
+      content: RESUME,
+      isDefault: true,
+    })
+    const second = await createResumeVariant(db, 'activator', 'FREE', FREE, {
+      name: 'Mine',
+      content: `${RESUME}\n\nProjects\nNew project.`,
+      groupId: first.groupId,
+    })
+
+    expect(second.isDefault).toBe(false)
+    const active = await activateResumeVersion(db, 'activator', second.id)
+    expect(active.isDefault).toBe(true)
+
+    const rows = await db.resumeVariant.findMany({ where: { userId: 'activator' } })
+    expect(rows.filter((row) => row.isDefault)).toHaveLength(1)
+    expect(rows.find((row) => row.id === first.id)?.isDefault).toBe(false)
+  })
+
+  it('copies parsed contact details to the profile but keeps user corrections', async () => {
+    await createUser('sync')
+    const variant = await createResumeVariant(db, 'sync', 'FREE', FREE, {
+      name: 'Sync',
+      content: RESUME,
+    })
+
+    const applied = await applyResumeToProfile(db, 'sync', variant.id, { phone: '+91 90000 00000' })
+    expect(applied.fullName).toBe('Asha Menon')
+    expect(applied.email).toBe('asha@example.com')
+    expect(applied.phone).toBe('+91 90000 00000')
+
+    const profile = await db.profile.findUniqueOrThrow({ where: { userId: 'sync' } })
+    expect(profile.fullName).toBe('Asha Menon')
+    expect(profile.phone).toBe('+91 90000 00000')
   })
 })

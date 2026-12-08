@@ -1,10 +1,10 @@
 import Link from 'next/link'
-import { ResumeManager } from '@/components/ResumeManager'
+import { ResumeManager, type ResumeGroupItem } from '@/components/ResumeManager'
 import { Empty, PageHead } from '@/components/ui'
 import { entitlementsForUser, getUsage } from '@/lib/billing/usage'
 import { getPrisma } from '@/lib/db'
 import { requirePageUser } from '@/lib/tenancy'
-import { summarizeVariant } from '@/lib/resume/service'
+import { groupResumes } from '@/lib/resume/service'
 
 export const dynamic = 'force-dynamic'
 
@@ -31,38 +31,50 @@ export default async function ResumesPage() {
     }),
   ])
 
-  const resumes = variants.map((variant) => {
-    const summary = summarizeVariant(variant)
-    return {
-      id: summary.id,
-      name: summary.name,
-      isDefault: summary.isDefault,
-      sourceFilename: summary.sourceFilename,
-      createdAt: summary.createdAt,
-      preview: summary.contentMd.slice(0, 400),
-      parsed: {
-        name: summary.parsed.name,
-        email: summary.parsed.email,
-        phone: summary.parsed.phone,
-        headline: summary.parsed.headline,
-        summary: summary.parsed.summary,
-        skills: summary.parsed.skills,
-        yearsExperience: summary.parsed.yearsExperience,
-        wordCount: summary.parsed.wordCount,
-        warnings: summary.parsed.warnings,
-      },
-    }
+  const files = await db.resumeFile.findMany({
+    where: { resumeVariantId: { in: variants.map((variant) => variant.id) } },
+    select: { resumeVariantId: true },
   })
+  const withFile = new Set(files.map((file) => file.resumeVariantId))
+
+  const groups: ResumeGroupItem[] = groupResumes(variants).map((group) => ({
+    groupId: group.groupId,
+    name: group.name,
+    activeId: group.activeId,
+    activeVersion: group.activeVersion,
+    versions: group.versions.map((version) => ({
+      id: version.id,
+      name: version.name,
+      version: version.version,
+      isDefault: version.isDefault,
+      groupId: version.groupId,
+      sourceFilename: version.sourceFilename,
+      createdAt: version.createdAt,
+      hasFile: withFile.has(version.id),
+      preview: version.contentMd.slice(0, 400),
+      parsed: {
+        name: version.parsed.name,
+        email: version.parsed.email,
+        phone: version.parsed.phone,
+        headline: version.parsed.headline,
+        summary: version.parsed.summary,
+        skills: version.parsed.skills,
+        yearsExperience: version.parsed.yearsExperience,
+        wordCount: version.parsed.wordCount,
+        warnings: version.parsed.warnings,
+      },
+    })),
+  }))
 
   return (
     <>
       <PageHead
-        kicker={`${variants.length} of ${entitlements.resumeProfiles} resume profiles · ${tailoringUsage.used}/${tailoringUsage.limit} tailorings used this month`}
-        title="Resumes"
-        sub="Upload a resume, check what the parser found, then tailor a copy for a specific job. Every result is template-assembled from your own text."
+        kicker={`${groups.length} of ${entitlements.resumeProfiles} resume profiles · ${tailoringUsage.used}/${tailoringUsage.limit} tailorings used this month`}
+        title="My resume"
+        sub="Keep every version of each resume profile, choose the active one, and copy verified details into your profile. Every result is template-assembled from your own text."
       />
 
-      <ResumeManager variants={resumes} limit={entitlements.resumeProfiles} used={variants.length} plan={plan} />
+      <ResumeManager groups={groups} limit={entitlements.resumeProfiles} used={groups.length} plan={plan} />
 
       <section className="panel">
         <div className="panel-head">

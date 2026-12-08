@@ -1,10 +1,16 @@
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { entitlementsForUser } from '@/lib/billing/usage'
 import { getPrisma } from '@/lib/db'
 import { handle, isAllowedOrigin, json, readJson } from '@/lib/http'
 import { rateLimitDb } from '@/lib/rate-limit-store'
 import { extractResumeText } from '@/lib/resume/extract'
-import { assertResumeSlot, createResumeVariant, summarizeVariant } from '@/lib/resume/service'
+import {
+  assertResumeSlot,
+  createResumeVariant,
+  groupResumes,
+  summarizeVariant,
+} from '@/lib/resume/service'
 import { requireUser } from '@/lib/tenancy'
 
 export const dynamic = 'force-dynamic'
@@ -13,6 +19,7 @@ const textSchema = z.object({
   name: z.string().trim().min(2).max(120),
   content: z.string().min(40),
   isDefault: z.boolean().optional().default(false),
+  groupId: z.string().trim().min(1).max(60).optional(),
 })
 
 function summaryFor(summary: ReturnType<typeof summarizeVariant>) {
@@ -29,10 +36,13 @@ export async function GET() {
       db.resumeVariant.findMany({ where: { userId: user.id }, orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }] }),
     ])
 
+    const groups = groupResumes(variants)
     return json({
       plan,
       limit: entitlements.resumeProfiles,
-      used: variants.length,
+      // The plan limit counts profiles (themes), not the versions you keep.
+      used: groups.length,
+      groups,
       variants: variants.map((variant) => summaryFor(summarizeVariant(variant))),
     })
   })
@@ -60,13 +70,12 @@ export async function POST(request: Request) {
       )
     }
 
-    // Refuse before reading the body when the plan has no slot left.
-    await assertResumeSlot(db, user.id, plan, entitlements)
-
     let name: string
     let content: string
     let sourceFilename: string | null = null
     let isDefault = false
+    let groupId: string | null = null
+    let filePayload: { bytes: Uint8Array; mimeType: string; sha256: string } | null = null
 
     if (contentType.includes('multipart/form-data')) {
       let form: FormData
@@ -78,7 +87,9 @@ export async function POST(request: Request) {
 
       const file = form.get('file')
       const rawName = form.get('name')
+      const rawGroup = form.get('groupId')
       name = typeof rawName === 'string' ? rawName : ''
+      groupId = typeof rawGroup === 'string' && rawGroup.trim() ? rawGroup.trim() : null
       isDefault = form.get('isDefault') === 'true' || form.get('isDefault') === 'on'
 
       if (!file || typeof file === 'string' || !('arrayBuffer' in file)) {
@@ -89,6 +100,11 @@ export async function POST(request: Request) {
       sourceFilename = file.name
       const bytes = new Uint8Array(await file.arrayBuffer())
       content = await extractResumeText({ name: file.name, type: file.type, bytes })
+      filePayload = {
+        bytes,
+        mimeType: file.type || 'application/octet-stream',
+        sha256: createHash('sha256').update(bytes).digest('hex'),
+      }
     } else {
       const parsed = textSchema.safeParse(await readJson(request))
       if (!parsed.success) {
@@ -100,17 +116,23 @@ export async function POST(request: Request) {
       name = parsed.data.name
       content = parsed.data.content
       isDefault = parsed.data.isDefault
+      groupId = parsed.data.groupId ?? null
     }
 
     if (!content.trim()) {
       return json({ error: 'No text could be read from that resume.' }, { status: 400 })
     }
 
+    // Adding a version to an existing theme is allowed even at the plan limit.
+    await assertResumeSlot(db, user.id, plan, entitlements, groupId)
+
     const variant = await createResumeVariant(db, user.id, plan, entitlements, {
       name,
       content,
       sourceFilename,
       isDefault,
+      groupId,
+      file: filePayload,
     })
 
     return json({ ok: true, resume: summaryFor(summarizeVariant(variant)) }, { status: 201 })
