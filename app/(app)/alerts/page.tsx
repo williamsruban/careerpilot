@@ -16,9 +16,14 @@ export default async function AlertsPage() {
 
   await syncAlerts(db, user.id, entitlements)
 
-  const [alerts, unread] = await Promise.all([
+  const [alerts, unread, notices] = await Promise.all([
     listAlerts(db, user.id, advanced),
     unreadAlertCount(db, user.id, advanced),
+    db.notification.findMany({
+      where: { userId: user.id },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+    }),
   ])
 
   const views: AlertView[] = alerts.map((alert) => ({
@@ -66,6 +71,41 @@ export default async function AlertsPage() {
           captured jobs you have not tracked yet.
         </p>
       ) : null}
+
+      <section className="panel" style={{ marginTop: '1rem' }}>
+        <div className="panel-head">
+          <h2>Notices</h2>
+          <span className="hint">
+            {notices.filter((notice) => !notice.readAt).length} unread · {notices.length} recent
+          </span>
+        </div>
+        {notices.length === 0 ? (
+          <Empty title="No notices yet.">
+            Plan changes, payment problems and job moderation decisions appear here.
+          </Empty>
+        ) : (
+          <ul className="list">
+            {notices.map((notice) => (
+              <li key={notice.id}>
+                <div className="what">
+                  <strong>
+                    {notice.href ? <Link href={notice.href}>{notice.title}</Link> : notice.title}{' '}
+                    {!notice.readAt ? <span className="chip" data-tone="warn">new</span> : null}
+                  </strong>
+                  {notice.body ? <span>{notice.body}</span> : null}
+                  <span className="small muted">
+                    {notice.createdAt.toLocaleString('en-IN', {
+                      day: '2-digit',
+                      month: 'short',
+                      year: 'numeric',
+                    })}
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </>
   )
 }
