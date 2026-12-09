@@ -1,4 +1,5 @@
 import { PrismaLibSql } from '@prisma/adapter-libsql'
+import { retryingFetch } from './retrying-fetch'
 
 /**
  * This module exists so `lib/db.ts` can load the libSQL adapter with a literal
@@ -10,5 +11,5 @@ import { PrismaLibSql } from '@prisma/adapter-libsql'
  * Keeping it out of `db.ts` means the SQLite path never loads it.
  */
 export function createLibsqlAdapter(url: string, authToken?: string) {
-  return new PrismaLibSql({ url, authToken })
+  return new PrismaLibSql({ url, authToken, fetch: retryingFetch() })
 }
