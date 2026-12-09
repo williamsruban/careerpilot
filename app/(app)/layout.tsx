@@ -1,4 +1,5 @@
 import { redirect } from 'next/navigation'
+import { ProfileMenu } from '@/components/ProfileMenu'
 import { Rail } from '@/components/Rail'
 import { unreadAlertCount } from '@/lib/alerts'
 import { entitlementsForUser } from '@/lib/billing/usage'
@@ -26,7 +27,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     }),
     db.application.count({ where: { userId, nextActionAt: { lte: new Date() } } }),
     entitlementsForUser(db, userId),
-    db.user.findUnique({ where: { id: userId }, select: { role: true } }),
+    db.user.findUnique({ where: { id: userId }, select: { role: true, email: true } }),
   ])
 
   const alertCount = await unreadAlertCount(
@@ -40,12 +41,19 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <div className="shell">
       <Rail
-        name={name}
-        initials={initials(name) || 'Y'}
         isAdmin={isAdminRole(account?.role)}
         counts={{ jobs: jobCount, pipeline: pipelineCount, overview: dueCount, alerts: alertCount }}
       />
-      <main className="main">{children}</main>
+      <main className="main">
+        <div className="topbar">
+          <ProfileMenu
+            name={name}
+            initials={initials(name) || 'Y'}
+            email={account?.email ?? null}
+          />
+        </div>
+        {children}
+      </main>
     </div>
   )
 }

@@ -1,8 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { usePathname, useRouter } from 'next/navigation'
-import { useState } from 'react'
+import { usePathname } from 'next/navigation'
 
 const PRIMARY = [
   { href: '/overview', label: 'Overview', key: 'overview' },
@@ -27,18 +26,12 @@ const TOOLS = [
 
 export function Rail({
   counts,
-  name,
-  initials,
   isAdmin = false,
 }: {
   counts: Record<string, number | undefined>
-  name: string
-  initials: string
   isAdmin?: boolean
 }) {
   const pathname = usePathname()
-  const router = useRouter()
-  const [busy, setBusy] = useState(false)
 
   function renderLinks(links: typeof PRIMARY) {
     return links.map((link) => {
@@ -57,17 +50,6 @@ export function Rail({
         </li>
       )
     })
-  }
-
-  async function signOut() {
-    setBusy(true)
-    try {
-      await fetch('/api/auth/logout', { method: 'POST' })
-      router.replace('/login')
-      router.refresh()
-    } finally {
-      setBusy(false)
-    }
   }
 
   return (
@@ -96,19 +78,6 @@ export function Rail({
           </ul>
         </nav>
       ) : null}
-
-      <div className="rail-foot">
-        <div className="who">
-          <span className="avatar" aria-hidden="true">
-            {initials}
-          </span>
-          <span className="who-text">{name}</span>
-        </div>
-        <button type="button" className="btn ghost small" onClick={signOut} disabled={busy}>
-          <span className="signout-label">{busy ? 'Signing out…' : 'Sign out'}</span>
-          <span className="sr">Sign out</span>
-        </button>
-      </div>
     </aside>
   )
 }
