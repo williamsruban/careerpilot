@@ -28,7 +28,7 @@
     "db:billing:seed": "tsx scripts/bootstrap-billing.ts",
     "deploy:check": "node scripts/check-deploy.mjs",
     "providers:check": "node scripts/check-providers.mjs",
-    "vercel-build": "prisma generate && next build",
+    "vercel-build": "prisma generate && node scripts/vercel-migrate.mjs && npm run db:billing:seed && next build",
     "passphrase": "tsx scripts/set-passphrase.ts",
     "assist": "node cli/assist.mjs"
   },

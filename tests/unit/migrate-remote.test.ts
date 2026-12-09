@@ -140,6 +140,24 @@ describe('remote migration ledger', () => {
     expect(jobPostingColumns(database)).toContain('userId')
   })
 
+  it('adopts a pre-ledger database automatically with --adopt', () => {
+    const database = newDatabase()
+
+    withDb(database, (db) => db.exec(initSql))
+
+    const result = run(['--allow-file', '--adopt'], database)
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.stdout).toContain('Adopting this database')
+    expect(result.stdout).toContain('baselined 20261130151332_init')
+
+    const rows = ledgerRows(database) ?? []
+    expect(rows.filter((row) => row.baseline === 1).map((row) => row.name)).toEqual([
+      '20261130151332_init',
+    ])
+    expect(rows.filter((row) => row.baseline === 0)).toHaveLength(8)
+    expect(jobPostingColumns(database)).toContain('userId')
+  })
+
   it('refuses to baseline a fresh database', () => {
     const database = newDatabase()
 

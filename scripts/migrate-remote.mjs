@@ -293,6 +293,8 @@ export function printHelp(logger = console.log) {
       'Options:',
       '  --status                 show applied / pending / checksum drift',
       '  --dry-run                print the plan without touching the database',
+      '  --adopt                  attach a ledger to a pre-ledger database,',
+      '                           baselining the migrations it already has',
       '  --baseline[=NAME]        mark migrations as already applied; no NAME means all',
       '  --allow-file             permit a file: URL (local testing only)',
       '  --help                   this text',
@@ -308,6 +310,7 @@ function parseArgs(argv) {
     dryRun: false,
     allowFile: false,
     baseline: undefined,
+    adopt: false,
     status: false,
     help: false,
   }
@@ -315,6 +318,7 @@ function parseArgs(argv) {
   for (const arg of argv) {
     if (arg === '--dry-run') options.dryRun = true
     else if (arg === '--allow-file') options.allowFile = true
+    else if (arg === '--adopt') options.adopt = true
     else if (arg === '--status') options.status = true
     else if (arg === '--help' || arg === '-h') options.help = true
     else if (arg === '--baseline') options.baseline = null
@@ -333,6 +337,22 @@ async function hasApplicationTables(client) {
     "select name from sqlite_master where type = 'table' and name in ('JobPosting', 'User', 'Profile')",
   )
   return result.rows.length > 0
+}
+
+/**
+ * The longest prefix of migrations the database already reflects. Only
+ * migrations with declared markers are considered: guessing past the last one
+ * could hide a missing migration behind a baseline row.
+ */
+async function detectBaselineName(client, migrations) {
+  let last = null
+  for (const migration of migrations) {
+    if (!BASELINE_MARKERS[migration.name]) break
+    const problems = await verifyBaselineMarkers(client, migrations, migration.name)
+    if (problems.length > 0) break
+    last = migration.name
+  }
+  return last
 }
 
 export async function run(input = {}) {
@@ -395,6 +415,20 @@ export async function run(input = {}) {
   try {
     const exists = await ledgerExists(client)
     const applied = exists ? await readLedger(client) : new Map()
+
+    // `--adopt` recognises the prefix of migrations a pre-ledger database
+    // already has. The production build uses it on the existing database.
+    if (!exists && options.adopt && (await hasApplicationTables(client))) {
+      const detected = await detectBaselineName(client, migrations)
+      if (!detected) {
+        errorLogger(
+          'This database has CareerPilot tables, but none of the known baseline markers matched. Refusing to guess.',
+        )
+        return 1
+      }
+      options.baseline = detected
+      logger(`Adopting this database as if ${detected} had already been applied.`)
+    }
 
     // A populated database without a ledger must be adopted deliberately.
     if (!exists && !options.dryRun && !options.status) {
