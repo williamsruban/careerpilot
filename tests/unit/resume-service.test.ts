@@ -10,6 +10,7 @@ import { HttpError } from '@/lib/http'
 import {
   activateResumeVersion,
   applyResumeToProfile,
+  contentDisposition,
   createResumeVariant,
   deleteResumeVariant,
   groupResumes,
@@ -381,5 +382,29 @@ describe('resume versions', () => {
     const profile = await db.profile.findUniqueOrThrow({ where: { userId: 'sync' } })
     expect(profile.fullName).toBe('Asha Menon')
     expect(profile.phone).toBe('+91 90000 00000')
+  })
+})
+
+describe('resume file headers', () => {
+  it('serves inline previews but defaults to an attachment', () => {
+    expect(contentDisposition('cv.pdf')).toBe(
+      `attachment; filename="cv.pdf"; filename*=UTF-8''cv.pdf`,
+    )
+    expect(contentDisposition('Asha Menon.pdf', true)).toBe(
+      `inline; filename="Asha Menon.pdf"; filename*=UTF-8''Asha%20Menon.pdf`,
+    )
+  })
+
+  it('strips quotes and newlines and falls back for an empty name', () => {
+    const header = contentDisposition('bad"\r\nname.pdf')
+    expect(header).toContain('filename="badname.pdf"')
+    expect(header).not.toContain('\n')
+    expect(contentDisposition('')).toContain('filename="resume"')
+  })
+
+  it('keeps non-ASCII names in the encoded filename parameter', () => {
+    const header = contentDisposition('Asha–Menon.pdf', true)
+    expect(header).toContain('filename="Asha_Menon.pdf"')
+    expect(header).toContain(`filename*=UTF-8''Asha%E2%80%93Menon.pdf`)
   })
 })

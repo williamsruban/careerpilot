@@ -330,6 +330,17 @@ export async function resumeFileInfo(
   }
 }
 
+/**
+ * Build a header-safe Content-Disposition value. The plain `filename` is an
+ * ASCII fallback; `filename*` carries the real name so non-ASCII uploads keep
+ * their identity. A missing or hostile name becomes `resume`.
+ */
+export function contentDisposition(filename: string, inline = false): string {
+  const cleaned = filename.replace(/[\r\n"]/g, '').trim() || 'resume'
+  const ascii = cleaned.replace(/[^\x20-\x7E]/g, '_')
+  return `${inline ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(cleaned)}`
+}
+
 export async function resumeFileBytes(
   db: PrismaClient,
   userId: string,

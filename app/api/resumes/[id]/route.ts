@@ -4,6 +4,7 @@ import { handle, isAllowedOrigin, json, readJson } from '@/lib/http'
 import {
   activateResumeVersion,
   deleteResumeVariant,
+  listResumeSkills,
   summarizeVariant,
   updateResumeVariant,
 } from '@/lib/resume/service'
@@ -39,7 +40,10 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     const variant = await db.resumeVariant.findFirst({ where: { id, userId: user.id } })
     if (!variant) return json({ error: 'No such resume.' }, { status: 404 })
 
-    return json({ resume: summarizeVariant(variant) })
+    return json({
+      resume: summarizeVariant(variant),
+      skills: await listResumeSkills(db, user.id, id),
+    })
   })
 }
 

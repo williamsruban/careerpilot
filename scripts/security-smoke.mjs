@@ -194,6 +194,61 @@ try {
   aliceResume = aResume.data?.resume?.id
   check('Alice creates a resume', aResume.status === 201 && Boolean(aliceResume), JSON.stringify(aResume.data))
 
+  // --- Resume file preview (inline vs download) ---------------------------
+  const groupId = db.prepare('select groupId from ResumeVariant where id = ?').get(aliceResume)?.groupId
+  const fileText = [
+    'Alice Upload',
+    'asha@example.com',
+    '',
+    'Skills',
+    'TypeScript, PostgreSQL',
+    '',
+    'Experience',
+    '- Built secure APIs.',
+  ].join('\n')
+  const uploadForm = new FormData()
+  uploadForm.set('name', 'Alice upload')
+  uploadForm.set('groupId', groupId)
+  uploadForm.set('file', new Blob([fileText], { type: 'text/plain' }), 'alice-resume.txt')
+  const uploadResponse = await fetch(`${BASE}/api/resumes`, {
+    method: 'POST',
+    headers: { cookie: alice.cookie },
+    body: uploadForm,
+  })
+  const uploadData = await uploadResponse.json().catch(() => ({}))
+  const uploadedId = uploadData?.resume?.id
+  check(
+    'Alice uploads a resume file as a new version',
+    uploadResponse.status === 201 && Boolean(uploadedId),
+    JSON.stringify(uploadData),
+  )
+
+  const inlineFile = await fetch(`${BASE}/api/resumes/${uploadedId}/file?inline=1`, {
+    headers: { cookie: alice.cookie },
+  })
+  const inlineBody = await inlineFile.text()
+  check(
+    'the uploaded file is previewed inline with its original bytes',
+    inlineFile.status === 200 &&
+      inlineFile.headers.get('content-disposition')?.startsWith('inline;') === true &&
+      inlineFile.headers.get('content-type')?.startsWith('text/plain') === true &&
+      inlineBody === fileText,
+    `${inlineFile.status} ${inlineFile.headers.get('content-disposition')}`,
+  )
+
+  const downloadFile = await fetch(`${BASE}/api/resumes/${uploadedId}/file`, {
+    headers: { cookie: alice.cookie },
+  })
+  check(
+    'the same file downloads as an attachment by default',
+    downloadFile.status === 200 &&
+      downloadFile.headers.get('content-disposition')?.startsWith('attachment;') === true,
+    `${downloadFile.status} ${downloadFile.headers.get('content-disposition')}`,
+  )
+
+  const stolenFile = await call(bob, `/api/resumes/${uploadedId}/file`)
+  check('another account cannot read the uploaded file', stolenFile.status === 404, String(stolenFile.status))
+
   const aToken = await call(alice, '/api/extension/tokens', { method: 'POST', body: { name: 'Security smoke' } })
   aliceToken = aToken.data?.token
   const bToken = await call(bob, '/api/extension/tokens', { method: 'POST', body: { name: 'Security smoke Bob' } })
@@ -282,6 +337,16 @@ try {
 } finally {
   const ids = db.prepare('select id from User where email like ?').all(`sec-%-${stamp}@example.com`).map((row) => row.id)
   for (const id of ids) {
+    const variantIds = db.prepare('select id from ResumeVariant where userId = ?').all(id).map((row) => row.id)
+    for (const variantId of variantIds) {
+      for (const table of ['ResumeFile', 'ResumeSkill']) {
+        try {
+          db.prepare(`delete from ${table} where resumeVariantId = ?`).run(variantId)
+        } catch {
+          // Table is absent on very old databases.
+        }
+      }
+    }
     for (const table of [
       'Alert',
       'ResumeTailoring',

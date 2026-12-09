@@ -33,9 +33,9 @@ export default async function ResumesPage() {
 
   const files = await db.resumeFile.findMany({
     where: { resumeVariantId: { in: variants.map((variant) => variant.id) } },
-    select: { resumeVariantId: true },
+    select: { resumeVariantId: true, mimeType: true, byteSize: true },
   })
-  const withFile = new Set(files.map((file) => file.resumeVariantId))
+  const fileInfo = new Map(files.map((file) => [file.resumeVariantId, file]))
 
   const groups: ResumeGroupItem[] = groupResumes(variants).map((group) => ({
     groupId: group.groupId,
@@ -50,7 +50,9 @@ export default async function ResumesPage() {
       groupId: version.groupId,
       sourceFilename: version.sourceFilename,
       createdAt: version.createdAt,
-      hasFile: withFile.has(version.id),
+      hasFile: fileInfo.has(version.id),
+      mimeType: fileInfo.get(version.id)?.mimeType ?? null,
+      byteSize: fileInfo.get(version.id)?.byteSize ?? null,
       preview: version.contentMd.slice(0, 400),
       parsed: {
         name: version.parsed.name,

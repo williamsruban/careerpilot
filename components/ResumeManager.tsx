@@ -1,7 +1,7 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 export interface ResumeVersionItem {
   id: string
@@ -12,6 +12,8 @@ export interface ResumeVersionItem {
   sourceFilename: string | null
   createdAt: string
   hasFile: boolean
+  mimeType: string | null
+  byteSize: number | null
   preview: string
   parsed: {
     name: string
@@ -45,8 +47,32 @@ type ProfileDraft = {
   summary: string
 }
 
+type ViewerTab = 'file' | 'text' | 'parsed' | 'skills'
+
+type SkillItem = { name: string; source: string }
+
+type ViewerState = {
+  version: ResumeVersionItem
+  tab: ViewerTab
+  loading: boolean
+  error: string
+  content: string
+  skills: SkillItem[]
+  skillInput: string
+  savingSkills: boolean
+}
+
 const ACCEPT =
   '.pdf,.docx,.txt,.md,.markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown'
+
+const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+
+function formatBytes(bytes: number | null): string {
+  if (!bytes) return ''
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
 
 export function ResumeManager({
   groups,
@@ -72,6 +98,16 @@ export function ResumeManager({
   const [busy, setBusy] = useState('')
   const [editing, setEditing] = useState<EditState | null>(null)
   const [syncing, setSyncing] = useState<ProfileDraft | null>(null)
+  const [viewer, setViewer] = useState<ViewerState | null>(null)
+
+  useEffect(() => {
+    if (!viewer) return
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') setViewer(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [viewer])
 
   const atLimit = used >= limit
 
@@ -270,6 +306,125 @@ export function ResumeManager({
     }
   }
 
+  async function openViewer(version: ResumeVersionItem) {
+    setError('')
+    setNote('')
+    setViewer({
+      version,
+      tab: version.hasFile ? 'file' : 'text',
+      loading: true,
+      error: '',
+      content: '',
+      skills: [],
+      skillInput: '',
+      savingSkills: false,
+    })
+
+    try {
+      const response = await fetch(`/api/resumes/${version.id}`)
+      const data = (await response.json().catch(() => ({}))) as {
+        error?: string
+        resume?: { contentMd: string }
+        skills?: SkillItem[]
+      }
+      if (!response.ok || !data.resume) {
+        setViewer((current) =>
+          current && current.version.id === version.id
+            ? { ...current, loading: false, error: data.error ?? 'Could not load this resume.' }
+            : current,
+        )
+        return
+      }
+      setViewer((current) =>
+        current && current.version.id === version.id
+          ? {
+              ...current,
+              loading: false,
+              content: data.resume?.contentMd ?? '',
+              skills: data.skills ?? [],
+            }
+          : current,
+      )
+    } catch {
+      setViewer((current) =>
+        current && current.version.id === version.id
+          ? { ...current, loading: false, error: 'Could not reach the app. Is the server running?' }
+          : current,
+      )
+    }
+  }
+
+  function addSkill() {
+    if (!viewer) return
+    const name = viewer.skillInput.trim()
+    if (!name) return
+    const exists = viewer.skills.some((skill) => skill.name.toLowerCase() === name.toLowerCase())
+    if (exists) {
+      setViewer({ ...viewer, skillInput: '' })
+      return
+    }
+    setViewer({
+      ...viewer,
+      skillInput: '',
+      skills: [...viewer.skills, { name, source: 'manual' }],
+    })
+  }
+
+  function removeSkill(name: string) {
+    if (!viewer) return
+    setViewer({
+      ...viewer,
+      skills: viewer.skills.filter((skill) => !(skill.source === 'manual' && skill.name === name)),
+    })
+  }
+
+  async function saveSkills() {
+    if (!viewer) return
+    const manual = viewer.skills
+      .filter((skill) => skill.source === 'manual')
+      .map((skill) => skill.name)
+    const pending = viewer.skillInput.trim()
+    const next =
+      pending && !manual.some((name) => name.toLowerCase() === pending.toLowerCase())
+        ? [...manual, pending]
+        : manual
+
+    setViewer({ ...viewer, savingSkills: true, error: '' })
+    try {
+      const response = await fetch(`/api/resumes/${viewer.version.id}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ skills: next }),
+      })
+      const data = (await response.json().catch(() => ({}))) as { error?: string }
+      if (!response.ok) {
+        setViewer((current) =>
+          current ? { ...current, savingSkills: false, error: data.error ?? 'Could not save skills.' } : current,
+        )
+        return
+      }
+
+      const refreshed = await fetch(`/api/resumes/${viewer.version.id}`)
+      const payload = (await refreshed.json().catch(() => ({}))) as { skills?: SkillItem[] }
+      setViewer((current) =>
+        current
+          ? {
+              ...current,
+              savingSkills: false,
+              skillInput: '',
+              skills: payload.skills ?? current.skills,
+            }
+          : current,
+      )
+      setNote('Skills updated. New matches will use them.')
+      router.refresh()
+    } catch {
+      setViewer((current) =>
+        current ? { ...current, savingSkills: false, error: 'Could not reach the app.' } : current,
+      )
+    }
+  }
+
   return (
     <div className="stack">
       <section className="panel">
@@ -345,6 +500,14 @@ export function ResumeManager({
                           </details>
                         </div>
                         <div className="actions">
+                          <button
+                            type="button"
+                            className="btn secondary small"
+                            onClick={() => openViewer(version)}
+                            disabled={busy !== ''}
+                          >
+                            View
+                          </button>
                           {!version.isDefault ? (
                             <button
                               type="button"
@@ -404,6 +567,243 @@ export function ResumeManager({
           </div>
         )}
       </section>
+
+      {viewer ? (
+        <section className="panel resume-viewer" id="resume-viewer">
+          <div className="panel-head">
+            <div>
+              <h2 style={{ margin: 0 }}>
+                v{viewer.version.version} · {viewer.version.name}
+              </h2>
+              <span className="hint">
+                {viewer.version.hasFile
+                  ? `${viewer.version.sourceFilename ?? 'uploaded file'}${
+                      viewer.version.byteSize ? ` · ${formatBytes(viewer.version.byteSize)}` : ''
+                    }`
+                  : 'Pasted text · no uploaded file'}
+              </span>
+            </div>
+            <button type="button" className="btn ghost small" onClick={() => setViewer(null)}>
+              Close
+            </button>
+          </div>
+
+          <div className="resume-tabs" role="tablist" aria-label="Resume view">
+            {(
+              [
+                ['file', 'File'],
+                ['text', 'Extracted text'],
+                ['parsed', 'Parsed details'],
+                ['skills', 'Skills'],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={viewer.tab === key}
+                className="resume-tab"
+                onClick={() => setViewer({ ...viewer, tab: key })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {viewer.error ? (
+            <p className="error" role="alert">
+              {viewer.error}
+            </p>
+          ) : null}
+
+          {viewer.tab === 'file' ? (
+            <div className="resume-file-view">
+              {!viewer.version.hasFile ? (
+                <p className="note">
+                  This version was saved as pasted text, so there is no uploaded file to show. Open{' '}
+                  <b>Extracted text</b> to read it, or upload a PDF/DOCX as a new version.
+                </p>
+              ) : viewer.version.mimeType === 'application/pdf' ? (
+                <>
+                  <iframe
+                    className="resume-frame"
+                    src={`/api/resumes/${viewer.version.id}/file?inline=1`}
+                    title={`PDF preview of ${viewer.version.name}`}
+                  />
+                  <div className="actions" style={{ marginTop: '0.5rem' }}>
+                    <a
+                      className="btn secondary small"
+                      href={`/api/resumes/${viewer.version.id}/file?inline=1`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Open in a new tab
+                    </a>
+                    <a
+                      className="btn secondary small"
+                      href={`/api/resumes/${viewer.version.id}/file`}
+                      download
+                    >
+                      Download original
+                    </a>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="note">
+                    {viewer.version.mimeType === DOCX_MIME
+                      ? 'DOCX files cannot be rendered inline by the browser. The text extracted from the document is shown below; download the original to see its exact layout.'
+                      : 'This file type cannot be displayed inline. The text extracted from it is shown below.'}
+                  </p>
+                  <pre className="resume-output">
+                    {viewer.loading ? 'Loading the extracted text…' : viewer.content}
+                  </pre>
+                  <div className="actions">
+                    <a
+                      className="btn secondary small"
+                      href={`/api/resumes/${viewer.version.id}/file`}
+                      download
+                    >
+                      Download original
+                    </a>
+                  </div>
+                </>
+              )}
+            </div>
+          ) : null}
+
+          {viewer.tab === 'text' ? (
+            <pre className="resume-output">
+              {viewer.loading ? 'Loading the extracted text…' : viewer.content}
+            </pre>
+          ) : null}
+
+          {viewer.tab === 'parsed' ? (
+            <div className="small resume-parsed">
+              <p>
+                <b>Name:</b> {viewer.version.parsed.name || '—'}
+              </p>
+              <p>
+                <b>Email:</b> {viewer.version.parsed.email || '—'}
+              </p>
+              <p>
+                <b>Phone:</b> {viewer.version.parsed.phone || '—'}
+              </p>
+              <p>
+                <b>Headline:</b> {viewer.version.parsed.headline || '—'}
+              </p>
+              <p>
+                <b>Experience:</b>{' '}
+                {viewer.version.parsed.yearsExperience
+                  ? `${viewer.version.parsed.yearsExperience} years`
+                  : '—'}
+              </p>
+              <p>
+                <b>Words:</b> {viewer.version.parsed.wordCount}
+              </p>
+              {viewer.version.parsed.summary ? <p>{viewer.version.parsed.summary}</p> : null}
+              <p>
+                <b>Skills:</b>{' '}
+                {viewer.version.parsed.skills.slice(0, 40).join(' · ') || 'none detected'}
+              </p>
+              {viewer.version.parsed.warnings.length ? (
+                <ul className="list">
+                  {viewer.version.parsed.warnings.map((warning) => (
+                    <li key={warning}>{warning}</li>
+                  ))}
+                </ul>
+              ) : null}
+              <div className="actions">
+                <button
+                  type="button"
+                  className="btn secondary small"
+                  onClick={() => startSync(viewer.version)}
+                  disabled={busy !== ''}
+                >
+                  Use for profile
+                </button>
+                <button
+                  type="button"
+                  className="btn secondary small"
+                  onClick={() => {
+                    const id = viewer.version.id
+                    setViewer(null)
+                    void startEdit(id)
+                  }}
+                  disabled={busy !== ''}
+                >
+                  Edit text
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {viewer.tab === 'skills' ? (
+            <div>
+              <p className="note small">
+                Skills are read from the resume text. Add manual skills for tools the parser missed;
+                they are stored separately and never overwrite the parsed list.
+              </p>
+              <div className="skill-chips">
+                {viewer.skills.length === 0 ? (
+                  <span className="muted small">No skills stored yet.</span>
+                ) : null}
+                {viewer.skills.map((skill) => (
+                  <span
+                    key={`${skill.source}:${skill.name}`}
+                    className="chip"
+                    data-tone={skill.source === 'manual' ? 'active' : 'quiet'}
+                  >
+                    {skill.name}
+                    {skill.source === 'manual' ? (
+                      <button
+                        type="button"
+                        className="chip-remove"
+                        aria-label={`Remove ${skill.name}`}
+                        onClick={() => removeSkill(skill.name)}
+                      >
+                        ×
+                      </button>
+                    ) : null}
+                  </span>
+                ))}
+              </div>
+              <div className="actions" style={{ marginTop: '0.75rem' }}>
+                <input
+                  type="text"
+                  value={viewer.skillInput}
+                  placeholder="Add a skill, e.g. GraphQL"
+                  aria-label="Add a skill"
+                  onChange={(event) => setViewer({ ...viewer, skillInput: event.target.value })}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault()
+                      addSkill()
+                    }
+                  }}
+                  style={{ maxWidth: 280 }}
+                />
+                <button
+                  type="button"
+                  className="btn secondary small"
+                  onClick={addSkill}
+                  disabled={!viewer.skillInput.trim()}
+                >
+                  Add skill
+                </button>
+                <button
+                  type="button"
+                  className="btn accent small"
+                  onClick={saveSkills}
+                  disabled={viewer.savingSkills}
+                >
+                  {viewer.savingSkills ? 'Saving…' : 'Save skills'}
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
 
       {syncing ? (
         <section className="panel">
