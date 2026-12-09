@@ -53,6 +53,7 @@ function OfferCard({
         {lines(offer.entitlements).map((line) => (
           <li key={line}>{line}</li>
         ))}
+        {pro ? <li>Chrome extension with assisted autofill</li> : null}
       </ul>
 
       {offer.planKey === 'FREE' ? (

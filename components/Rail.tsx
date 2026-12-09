@@ -18,6 +18,7 @@ const PRIMARY = [
 
 const TOOLS = [
   { href: '/interview', label: 'Interview prep', key: 'interview' },
+  { href: '/extension', label: 'Browser extension', key: 'extension' },
   { href: '/alerts', label: 'Alerts', key: 'alerts' },
   { href: '/insights', label: 'Insights', key: 'insights' },
   { href: '/vault', label: 'Answer vault', key: 'vault' },

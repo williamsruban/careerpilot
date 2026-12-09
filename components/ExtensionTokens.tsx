@@ -100,7 +100,7 @@ export function ExtensionTokens({ initial }: { initial: ExtensionTokenView[] }) 
   return (
     <section className="panel">
       <div className="panel-head">
-        <h2>Browser extension</h2>
+        <h2>Connected browsers</h2>
         <span className="hint">{active.length} active</span>
       </div>
 
