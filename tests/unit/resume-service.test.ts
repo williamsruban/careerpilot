@@ -16,6 +16,7 @@ import {
   groupResumes,
   listResumeSkills,
   resumeFileBytes,
+  summarizeVariant,
   updateResumeVariant,
 } from '@/lib/resume/service'
 
@@ -406,5 +407,30 @@ describe('resume file headers', () => {
     const header = contentDisposition('Asha–Menon.pdf', true)
     expect(header).toContain('filename="Asha_Menon.pdf"')
     expect(header).toContain(`filename*=UTF-8''Asha%E2%80%93Menon.pdf`)
+  })
+})
+
+describe('legacy parsed resumes', () => {
+  it('fills missing parsed arrays instead of handing undefined to the page', () => {
+    const legacy = {
+      id: 'legacy',
+      userId: 'owner',
+      name: 'Old CV',
+      contentMd: 'Asha Menon\nasha@example.com\n\nSkills\nReact, Node.js',
+      groupId: null,
+      version: 1,
+      sourceFilename: null,
+      parsedJson: JSON.stringify({ name: 'Asha Menon', email: 'asha@example.com' }),
+      tagsJson: '[]',
+      isDefault: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }
+
+    const summary = summarizeVariant(legacy as never)
+    expect(summary.parsed.skills).toEqual(expect.arrayContaining(['React', 'Node.js']))
+    expect(Array.isArray(summary.parsed.warnings)).toBe(true)
+    expect(summary.parsed.links).toEqual([])
+    expect(Array.isArray(summary.parsed.sections)).toBe(true)
   })
 })

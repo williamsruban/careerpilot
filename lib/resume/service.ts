@@ -423,13 +423,47 @@ export interface ResumeSummary {
   parsed: ReturnType<typeof parseResumeText>
 }
 
-export function summarizeVariant(variant: ResumeVariant): ResumeSummary {
-  let parsed: ReturnType<typeof parseResumeText>
+function asArray<T>(value: unknown, fallback: T[]): T[] {
+  return Array.isArray(value) ? (value as T[]) : fallback
+}
+
+/**
+ * Older rows predate some fields in `parsedJson` (skills and warnings were
+ * added later). Merge the stored object over a fresh parse so the UI never
+ * receives `undefined` where it expects an array.
+ */
+export function normalizeParsed(
+  contentMd: string,
+  parsedJson: string,
+): ReturnType<typeof parseResumeText> {
+  const fallback = parseResumeText(contentMd)
+  let stored: Partial<ReturnType<typeof parseResumeText>>
   try {
-    parsed = JSON.parse(variant.parsedJson) as ReturnType<typeof parseResumeText>
+    stored = JSON.parse(parsedJson) as Partial<ReturnType<typeof parseResumeText>>
   } catch {
-    parsed = parseResumeText(variant.contentMd)
+    return fallback
   }
+
+  return {
+    name: typeof stored.name === 'string' ? stored.name : fallback.name,
+    email: typeof stored.email === 'string' ? stored.email : fallback.email,
+    phone: typeof stored.phone === 'string' ? stored.phone : fallback.phone,
+    links: asArray(stored.links, fallback.links),
+    headline: typeof stored.headline === 'string' ? stored.headline : fallback.headline,
+    summary: typeof stored.summary === 'string' ? stored.summary : fallback.summary,
+    skills: asArray(stored.skills, fallback.skills),
+    sections: asArray(stored.sections, fallback.sections),
+    yearsExperience:
+      typeof stored.yearsExperience === 'number' || stored.yearsExperience === null
+        ? stored.yearsExperience
+        : fallback.yearsExperience,
+    wordCount: typeof stored.wordCount === 'number' ? stored.wordCount : fallback.wordCount,
+    warnings: asArray(stored.warnings, fallback.warnings),
+  }
+}
+
+export function summarizeVariant(variant: ResumeVariant): ResumeSummary {
+  const parsed = normalizeParsed(variant.contentMd, variant.parsedJson)
 
   return {
     id: variant.id,
