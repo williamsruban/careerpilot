@@ -10,6 +10,9 @@ import { HttpError } from '@/lib/http'
 
 export const MAX_RESUME_BYTES = 5 * 1024 * 1024
 
+export const DOCX_MIME =
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+
 export interface ResumeFile {
   name: string
   type: string
@@ -19,6 +22,33 @@ export interface ResumeFile {
 function extensionOf(name: string): string {
   const index = name.lastIndexOf('.')
   return index === -1 ? '' : name.slice(index + 1).toLowerCase()
+}
+
+/**
+ * Only these MIME types are stored. The browser-supplied type is not trusted:
+ * an HTML file uploaded as `text/html` is stored as plain text, so an inline
+ * preview can never execute markup on the app origin.
+ */
+export function normalizeResumeMimeType(name: string, type: string): string {
+  const ext = extensionOf(name)
+  if (ext === 'pdf' || type === 'application/pdf') return 'application/pdf'
+  if (ext === 'docx' || type.includes('wordprocessingml.document')) return DOCX_MIME
+  if (['txt', 'md', 'markdown', 'text'].includes(ext) || type.startsWith('text/')) {
+    return 'text/plain'
+  }
+  return 'application/octet-stream'
+}
+
+/**
+ * The content type used when a file is rendered in the in-app viewer. DOCX and
+ * any unexpected stored type fall back to a download-only octet stream; HTML
+ * can never be served inline even if it was stored by an older build.
+ */
+export function inlineResumeMimeType(stored: string): string {
+  const base = stored.split(';')[0]?.trim().toLowerCase() ?? ''
+  if (base === 'application/pdf') return 'application/pdf'
+  if (base.startsWith('text/')) return 'text/plain; charset=utf-8'
+  return 'application/octet-stream'
 }
 
 export async function extractResumeText(file: ResumeFile): Promise<string> {

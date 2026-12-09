@@ -4,7 +4,7 @@ import { entitlementsForUser } from '@/lib/billing/usage'
 import { getPrisma } from '@/lib/db'
 import { handle, isAllowedOrigin, json, readJson } from '@/lib/http'
 import { rateLimitDb } from '@/lib/rate-limit-store'
-import { extractResumeText } from '@/lib/resume/extract'
+import { extractResumeText, normalizeResumeMimeType } from '@/lib/resume/extract'
 import {
   assertResumeSlot,
   createResumeVariant,
@@ -102,7 +102,7 @@ export async function POST(request: Request) {
       content = await extractResumeText({ name: file.name, type: file.type, bytes })
       filePayload = {
         bytes,
-        mimeType: file.type || 'application/octet-stream',
+        mimeType: normalizeResumeMimeType(file.name, file.type),
         sha256: createHash('sha256').update(bytes).digest('hex'),
       }
     } else {

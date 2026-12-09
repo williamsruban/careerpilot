@@ -1,5 +1,6 @@
 import { getPrisma } from '@/lib/db'
 import { handle } from '@/lib/http'
+import { inlineResumeMimeType } from '@/lib/resume/extract'
 import { contentDisposition, resumeFileBytes } from '@/lib/resume/service'
 import { requireUser } from '@/lib/tenancy'
 
@@ -24,10 +25,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const inline = new URL(request.url).searchParams.get('inline') === '1'
     return new Response(new Uint8Array(file.bytes), {
       headers: {
-        'content-type': file.mimeType,
+        'content-type': inline ? inlineResumeMimeType(file.mimeType) : file.mimeType,
         'content-disposition': contentDisposition(file.filename, inline),
         'content-length': String(file.bytes.byteLength),
         'x-content-type-options': 'nosniff',
+        'x-frame-options': 'SAMEORIGIN',
         'cache-control': 'private, no-store',
       },
     })

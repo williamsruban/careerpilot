@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { buildInterviewPack } from '@/lib/interview/bank'
+import {
+  DOCX_MIME,
+  inlineResumeMimeType,
+  normalizeResumeMimeType,
+} from '@/lib/resume/extract'
 import { parseResumeText } from '@/lib/resume/parse'
 import { tailorResume } from '@/lib/resume/tailor'
 
@@ -181,5 +186,27 @@ describe('buildInterviewPack', () => {
   it('does not invent logistics questions when the vault is empty', () => {
     const pack = buildInterviewPack({ ...input, answers: {} })
     expect(pack.questions.some((question) => question.category === 'logistics')).toBe(false)
+  })
+})
+
+describe('resume file content types', () => {
+  it('stores a client-supplied HTML type as plain text', () => {
+    expect(normalizeResumeMimeType('cv.html', 'text/html')).toBe('text/plain')
+    expect(normalizeResumeMimeType('cv.txt', 'text/html')).toBe('text/plain')
+  })
+
+  it('trusts the extension for PDF and DOCX uploads', () => {
+    expect(normalizeResumeMimeType('cv.pdf', 'text/html')).toBe('application/pdf')
+    expect(normalizeResumeMimeType('cv.docx', 'application/octet-stream')).toBe(DOCX_MIME)
+    expect(normalizeResumeMimeType('cv.bin', 'application/octet-stream')).toBe(
+      'application/octet-stream',
+    )
+  })
+
+  it('never renders HTML inline and only previews PDF or plain text', () => {
+    expect(inlineResumeMimeType('text/html')).toBe('text/plain; charset=utf-8')
+    expect(inlineResumeMimeType('text/markdown')).toBe('text/plain; charset=utf-8')
+    expect(inlineResumeMimeType('application/pdf')).toBe('application/pdf')
+    expect(inlineResumeMimeType(DOCX_MIME)).toBe('application/octet-stream')
   })
 })
