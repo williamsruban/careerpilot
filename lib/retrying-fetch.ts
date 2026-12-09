@@ -38,8 +38,11 @@ export function retryingFetch(
   return async (input, init) => {
     let lastError: unknown
     for (let attempt = 1; attempt <= attempts; attempt += 1) {
+      // fetch() consumes a Request body, so a retry must start from a fresh
+      // clone. Passing the original twice fails with "body ... disturbed".
+      const target = input instanceof Request ? input.clone() : input
       try {
-        return await baseFetch(input, init)
+        return await baseFetch(target, init)
       } catch (error) {
         lastError = error
         if (attempt === attempts || !isTransientNetworkError(error)) throw error

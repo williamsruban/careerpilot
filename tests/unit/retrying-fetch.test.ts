@@ -27,6 +27,21 @@ describe('retryingFetch', () => {
     expect(calls).toBe(3)
   })
 
+  it('clones a Request before retrying so its body is still readable', async () => {
+    let calls = 0
+    const fetcher = retryingFetch(async (input) => {
+      calls += 1
+      const body = await (input as Request).text()
+      if (calls === 1) throw socketError()
+      return new Response(body)
+    })
+
+    const request = new Request('https://db.example', { method: 'POST', body: 'sql' })
+    const response = await fetcher(request)
+    expect(await response.text()).toBe('sql')
+    expect(calls).toBe(2)
+  })
+
   it('does not retry a non-transient error', async () => {
     let calls = 0
     const fetcher = retryingFetch(async () => {
